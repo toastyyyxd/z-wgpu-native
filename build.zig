@@ -162,6 +162,7 @@ pub fn build(b: *std.Build) !void {
 /// example additionally needs `-Dglfw=<libdir>`.
 fn examples(state: *State) !void {
     const b = state.build;
+    if (!b.isRoot()) return; // example steps belong to the checkout, not to consumers
     const api = state.api_mod orelse return;
 
     const build_step = b.step("examples", "Build all example programs.");
@@ -195,8 +196,6 @@ fn examples(state: *State) !void {
         const window_run = b.addRunArtifact(window);
         const window_step = b.step("example-window", "Open the GLFW window example.");
         window_step.dependOn(&window_run.step);
-    } else {
-        std.log.info("Skipping the window example (pass -Dglfw=<dir containing libglfw.so>).", .{});
     }
 }
 
@@ -221,7 +220,6 @@ fn exampleExe(
         // Only the example modules link it; the bindings library stays
         // runtime-agnostic.
         mod.addObjectFile(b.path("lib/libwgpu_native.a"));
-        std.log.info("Examples link lib/libwgpu_native.a; pass -Dwgpu=<file> to override.", .{});
     }
     if (state.vulkan_dir) |vulkan_dir| {
         mod.addLibraryPath(vulkan_dir);
@@ -229,7 +227,12 @@ fn exampleExe(
         mod.linkSystemLibrary("vulkan", .{});
     }
     linkRuntimeLibs(state, mod);
-    return b.addExecutable(.{ .name = name, .root_module = mod });
+    const exe = b.addExecutable(.{ .name = name, .root_module = mod });
+    // With -Dmode=full the runtime and/or generated sources are build steps of
+    // their own; examples wait for them before compiling and linking.
+    if (state.cargo_step) |cargo| exe.step.dependOn(cargo);
+    if (state.codegen_step) |codegen_step| exe.step.dependOn(codegen_step);
+    return exe;
 }
 
 fn cargoBuild(state: *State) !*Step {

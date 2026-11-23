@@ -36,7 +36,7 @@ const wgpu = @import("z_wgpu_native");
 const instance = wgpu.createInstance(null);
 ```
 
-**Contents:** [Install](#install) | [Linking the runtime](#linking-the-runtime) |
+**Contents:** [Install](#install) | [Try the examples](#try-the-examples) | [Linking the runtime](#linking-the-runtime) |
 [Quickstart](#quickstart) | [Ergonomics](#ergonomics) |
 [Entry points that currently abort](#entry-points-that-currently-abort) |
 [Mapping C to Zig](#mapping-c-to-zig) | [Quirks](#quirks) |
@@ -101,6 +101,23 @@ for your target from the tables in the next section.
 Package archives do not include `vendor/`, so `-Dmode=codegen` and `-Dmode=full`
 need a repo checkout with submodules (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## Try the examples
+
+From a checkout, the fastest path from zero to a rendered frame:
+
+```sh
+git clone https://github.com/toastyyyxd/z-wgpu-native
+cd z-wgpu-native
+scripts/fetch-runtime.sh      # prebuilt runtime -> lib/ (or: zig build -Dmode=full)
+zig build example-compute     # headless compute + readback
+zig build example-offscreen   # writes example-out.png
+zig build example-window      # GLFW window; add -Dglfw=<libdir>
+```
+
+On NixOS add `-Dvulkan=<vulkan-loader lib dir>` (and `-Dglfw=<glfw lib dir>` for
+the window example); plain `-Dwgpu=<file>` overrides the runtime. The programs
+live in [`examples/`](examples/) and are meant to be copied.
+
 ## Linking the runtime
 
 wgpu-native is the C library (`libwgpu_native.a`, `.so`, `.dll`, `.dylib`).
@@ -110,6 +127,8 @@ Build or download it:
 ```sh
 # build wgpu-native from the vendored submodule into zig-out/lib
 zig build -Dmode=full
+# or fetch the matching per-target release asset into lib/
+scripts/fetch-runtime.sh
 # or download a release from https://github.com/gfx-rs/wgpu-native/releases
 # or, on Nix: nix build .#default   (result/lib/libwgpu_native.a)
 ```
@@ -228,7 +247,8 @@ pub fn main() !void {
 }
 ```
 
-Full example in [`tests/compute.zig`](tests/compute.zig).
+Full example: [`examples/compute/main.zig`](examples/compute/main.zig)
+(headless compute, ~150 lines, runnable with `zig build example-compute`).
 
 ## Ergonomics
 
@@ -494,6 +514,19 @@ Differences from raw wgpu-native:
   walks the chain.
 
 ## Examples
+
+Runnable programs in [`examples/`](examples/), each a single readable file:
+
+| Program | Command | Shows |
+| --- | --- | --- |
+| compute | `zig build example-compute` | headless dispatch, readback, sync wrappers |
+| offscreen | `zig build example-offscreen` | render to texture, padded readback, PNG output |
+| window | `zig build example-window -Dglfw=<libdir>` | GLFW surface, swapchain resize, present |
+
+`zig build examples` compiles all of them. They need a runtime: pass `-Dwgpu=`,
+or run `scripts/fetch-runtime.sh` first (see [Try the examples](#try-the-examples)).
+
+The test suites live in `tests/`:
 
 - [`tests/triangle.zig`](tests/triangle.zig) covers adapter/device, surface,
   render pass and buffer readback (windowed).

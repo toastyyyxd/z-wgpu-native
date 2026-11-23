@@ -144,6 +144,11 @@ that must survive regeneration lives in `support/` (`diag.zig`, `caps.zig`,
 safe. The split is internal to the generator, so users only see the root re-exports
 and, for raw names, `wgpu.c`.
 
+`examples/` holds the runnable programs (compute, offscreen, window) and their
+shared helpers; `scripts/` holds `fetch-runtime.sh`. Both are excluded from the
+build steps when the package is consumed as a dependency (examples are only
+created for the root package), but they ship in the archive for reference.
+
 ## Refreshing the bindings
 
 Generated code is tied to one wgpu-native release. `wgpu-native-version` records
