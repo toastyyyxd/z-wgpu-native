@@ -1,6 +1,5 @@
 const std = @import("std");
 const builtin = @import("builtin");
-//const z = @import("../src/root.zig");
 const z = @import("z_wgpu_native");
 
 pub fn createSurfaceFromGlfw(instance: *z.handles.Instance, window: ?*anyopaque) !*z.handles.Surface {

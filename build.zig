@@ -236,12 +236,12 @@ fn codegen(state: *State, translated_source: LazyPath) !*Step {
     const update_source = state.build.addUpdateSourceFiles();
     update_source.addCopyFileToSource(out.path(state.build, "callbacks.zig"), "src/callbacks.zig");
     update_source.addCopyFileToSource(out.path(state.build, "handles.zig"), "src/handles.zig");
-    update_source.addCopyFileToSource(out.path(state.build, "root.zig"), "src/root.zig");
+    update_source.addCopyFileToSource(out.path(state.build, "root.zig"), "root.zig");
     update_source.addCopyFileToSource(out.path(state.build, "builders.zig"), "src/builders.zig");
     update_source.addCopyFileToSource(out.path(state.build, "types.zig"), "src/types.zig");
     update_source.step.dependOn(&run.step);
 
-    const step = state.build.step("codegen", "Runs codegen based on the translate-c output and copies it into src/.");
+    const step = state.build.step("codegen", "Runs codegen based on the translate-c output: implementation files into src/, the module entry point into root.zig.");
     step.dependOn(&update_source.step);
     return step;
 }
@@ -250,14 +250,14 @@ fn library(state: *State) !*Step {
     // The installed archive stays free of runtime link inputs: it is the
     // checked-in bindings, unrelated to any particular wgpu-native binary.
     const lib_mod = state.build.addModule("z_wgpu_native_impl", .{
-        .root_source_file = state.build.path("src/root.zig"),
+        .root_source_file = state.build.path("root.zig"),
         .optimize = state.optimize,
         .target = state.target,
     });
     // The module consumers import. When -Dwgpu supplies a prebuilt runtime it
     // carries the object file and the consumer-declared system libraries.
     const mod = state.build.addModule("z_wgpu_native", .{
-        .root_source_file = state.build.path("src/root.zig"),
+        .root_source_file = state.build.path("root.zig"),
         .optimize = state.optimize,
         .target = state.target,
     });

@@ -9,9 +9,9 @@
 
 const std = @import("std");
 const c = @import("c_wgpu_native");
-const types = @import("types.zig");
-const handles = @import("handles.zig");
-const callbacks = @import("callbacks.zig");
+const types = @import("../src/types.zig");
+const handles = @import("../src/handles.zig");
+const callbacks = @import("../src/callbacks.zig");
 
 /// Level for entries that originated from wgpu's log callback.
 pub const Level = enum { off, @"error", warn, info, debug, trace };

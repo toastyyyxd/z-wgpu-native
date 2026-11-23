@@ -134,7 +134,7 @@ jobs:
       - name: Regenerate and compare
         run: |
           nix develop -c zig build -Dmode=codegen codegen
-          git diff --exit-code -- src/builders.zig src/callbacks.zig src/handles.zig src/root.zig src/types.zig
+          git diff --exit-code -- root.zig src/builders.zig src/callbacks.zig src/handles.zig src/types.zig
       - name: Push to carbon cache
         if: github.event_name == 'push'
         continue-on-error: true

@@ -387,6 +387,53 @@ Scopes pair with it: `wgpu.diag.scope(device, .validation)` pushes, and
 `scope.end(io, allocator, .none)` pops and returns the `PopErrorScopeResult`
 shown above. A captured scope error does not reach the uncaptured callback.
 
+## Features and limits
+
+`wgpu.caps` turns "what can this device do?" into ordinary Zig checks instead of
+validation errors later. `checkLimits` treats zero-valued fields as "not
+required", so a partial `types.Limits` literal states only the assumptions that
+matter:
+
+```zig
+const required: wgpu.types.Limits = .{
+    .max_buffer_size = particle_bytes,
+    .max_storage_buffer_binding_size = particle_bytes,
+    .max_uniform_buffer_binding_size = @sizeOf(Globals),
+};
+if (wgpu.caps.checkLimits(required, try device.getLimits())) |violation| {
+    std.log.err("device limit {s}: need {d}, have {d}", .{
+        violation.field, violation.requested, violation.supported,
+    });
+    return error.LimitsUnsupported;
+}
+
+if (wgpu.caps.supportsFeatures(adapter, &.{.timestamp_query})) { ... }
+if (wgpu.caps.missingFeature(adapter, &.{.timestamp_query})) |missing| { ... }
+```
+
+One wgpu-native quirk to know about: `WGPUSupportedFeatures` mixes core
+`WGPUFeatureName` values with wgpu-native's `WGPUNativeFeature` extension values
+in the same list. Treating an extension value as `FeatureName` is undefined
+behaviour (a `@tagName` over it crashes), so enumerate through the helpers:
+
+```zig
+var supported: wgpu.types.SupportedFeatures = .{};
+adapter.getFeatures(&supported);
+defer wgpu.caps.freeSupportedFeatures(supported);
+
+for (wgpu.caps.featureValues(&supported)) |value| {
+    switch (wgpu.caps.classifyFeature(value)) {
+        .core => |f| std.debug.print("core {s}\n", .{@tagName(f)}),
+        .native => |f| std.debug.print("native {s}\n", .{@tagName(f)}),
+        null => {},
+    }
+}
+```
+
+Sentinel values from the headers are re-exported too: `wgpu.WHOLE_SIZE`,
+`wgpu.DEPTH_SLICE_UNDEFINED`, `wgpu.ARRAY_LAYER_COUNT_UNDEFINED` and
+`wgpu.MIP_LEVEL_COUNT_UNDEFINED`.
+
 ## Entry points that currently abort
 
 wgpu-native stubs some entry points, and the generated methods for them are
@@ -438,9 +485,10 @@ Differences from raw wgpu-native:
   the generated descriptors match, so `{}` construction is deterministic. Where
   a C enum has no zero-valued enumerator, the generator adds a Zig-only
   `@"undefined" = 0` tag for that default, and it never maps to a C value.
-- **Out payloads expose `deinit()`.** Results with a C `…FreeMembers`
-  (`getInfo`, `getCapabilities`, `getFeatures`) own C-side memory; free them with
-  `.deinit()`. The raw `wgpu.c.wgpu…FreeMembers` functions remain available.
+- **Out payloads own C-side memory.** `getInfo` and `getCapabilities` return
+  values with `.deinit()`; `getFeatures` returns a `SupportedFeatures` list freed
+  with `wgpu.caps.freeSupportedFeatures(supported)` (the raw
+  `wgpu.c.wgpu…FreeMembers` functions remain available as well).
 - **Chained structs set `s_type` explicitly.** Descriptors that take
   `next_in_chain` point at a chained struct, and `wgpu.chainedIterator(&first_chain)`
   walks the chain.

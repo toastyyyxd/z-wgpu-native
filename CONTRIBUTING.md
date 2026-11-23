@@ -135,10 +135,13 @@ combined tarball).
 
 ## Code layout
 
-`src/` is generated: `types.zig` (structs, enums, flag sets), `handles.zig`
-(handle methods), `callbacks.zig` (trampolines), `builders.zig` (chained-struct
-builders), `root.zig` (the root re-exports), and `c-wgpu.zig` (raw translate-c
-output). The split is internal to the generator, so users only see the root re-exports
+`src/` is generated and disposable: `types.zig` (structs, enums, flag sets),
+`handles.zig` (handle methods), `callbacks.zig` (trampolines), `builders.zig`
+(chained-struct builders), and `c-wgpu.zig` (raw translate-c output). The module
+entry point `root.zig` sits next to `src/` and is generated too. Hand-written code
+that must survive regeneration lives in `support/` (`diag.zig`, `caps.zig`,
+`root.zig`), which is why `rm -rf src/ && zig build -Dmode=codegen codegen` is
+safe. The split is internal to the generator, so users only see the root re-exports
 and, for raw names, `wgpu.c`.
 
 ## Refreshing the bindings
@@ -149,14 +152,14 @@ three together, then regenerate once:
 
 ```sh
 git submodule update --init --recursive
-nix develop -c zig build -Dmode=codegen   # rewrites src/ in a single pass
-git diff src/                             # review, then commit
+nix develop -c zig build -Dmode=codegen   # rewrites src/ + root.zig in one pass
+git diff root.zig src/                    # review, then commit
 ```
 
 `-Dmode=codegen` reruns `translate-c` on `vendor/wgpu-native/ffi/wgpu.h` and
 rewrites the ergonomic layers. The generator reads translate-c output directly,
 so one pass is enough after a header bump, but a second pass must leave `src/`
-unchanged. Codegen fails on leaks and runs the generator tests.
+and `root.zig` unchanged. Hand-written modules in `support/` are never rewritten. Codegen fails on leaks and runs the generator tests.
 
 Run codegen inside `nix develop`. translate-c records absolute include paths in
 `src/c-wgpu.zig`, so regenerating outside the pinned dev shell rewrites those
