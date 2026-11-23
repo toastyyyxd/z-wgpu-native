@@ -26,11 +26,14 @@ const State = struct {
     c_includes: ?std.mem.SplitIterator(u8, std.mem.DelimiterType.any),
     wgpu_native_path: ?LazyPath,
     system_libs: []const u8,
+    glfw_dir: ?LazyPath,
+    vulkan_dir: ?LazyPath,
 
     cargo_step: ?*Step,
     translate_step: ?*Step,
     codegen_step: ?*Step,
     library_step: ?*Step,
+    api_mod: ?*std.Build.Module,
 };
 
 pub fn build(b: *std.Build) !void {
@@ -67,11 +70,14 @@ pub fn build(b: *std.Build) !void {
 
     state.wgpu_native_path = b.option(LazyPath, "wgpu", "Provide a prebuilt wgpu-native library to skip the cargo and rust dependencies. When the package is used as a dependency this also links that library into the exported `z_wgpu_native` module.");
     state.system_libs = b.option([]const u8, "system-libs", "Comma-separated system libraries to link into the exported `z_wgpu_native` module when -Dwgpu is provided (e.g. `X11,wayland-client`). Defaults to none; the consumer decides which window-system and platform libraries to bring.") orelse "";
+    state.glfw_dir = b.option(LazyPath, "glfw", "Directory containing libglfw.so; enables the window example.");
+    state.vulkan_dir = b.option(LazyPath, "vulkan", "Directory containing libvulkan.so.1; links the Vulkan loader for the examples (needed on NixOS).");
 
     state.cargo_step = null;
     state.translate_step = null;
     state.codegen_step = null;
     state.library_step = null;
+    state.api_mod = null;
 
     state.mode = b.option(Mode, "mode",
         \\
@@ -143,7 +149,87 @@ pub fn build(b: *std.Build) !void {
             state.library_step.?.dependOn(codegen_s);
         }
         b.default_step.dependOn(state.library_step.?);
+        try examples(state);
     }
+}
+
+/// Example programs. These are built from the exported module (so they exercise
+/// the same consumer-linking path as downstream projects) and only exist when a
+/// wgpu-native runtime is available.
+/// Example programs. They are built from the exported module (so they exercise
+/// the same consumer-linking path as downstream projects). The compute and
+/// offscreen examples fall back to the runtime fetched into `lib/`; the window
+/// example additionally needs `-Dglfw=<libdir>`.
+fn examples(state: *State) !void {
+    const b = state.build;
+    const api = state.api_mod orelse return;
+
+    const build_step = b.step("examples", "Build all example programs.");
+
+    const common = b.createModule(.{
+        .root_source_file = b.path("examples/common/root.zig"),
+        .target = state.target,
+        .optimize = state.optimize,
+        .link_libc = true,
+    });
+    common.addImport("z_wgpu_native", api);
+
+    const compute = try exampleExe(state, api, common, "compute", "example-compute");
+    build_step.dependOn(&compute.step);
+    const compute_run = b.addRunArtifact(compute);
+    const compute_step = b.step("example-compute", "Run the headless compute example.");
+    compute_step.dependOn(&compute_run.step);
+
+    const offscreen = try exampleExe(state, api, common, "offscreen", "example-offscreen");
+    build_step.dependOn(&offscreen.step);
+    const offscreen_run = b.addRunArtifact(offscreen);
+    const offscreen_step = b.step("example-offscreen", "Render example-out.png without a window.");
+    offscreen_step.dependOn(&offscreen_run.step);
+
+    if (state.glfw_dir) |glfw_dir| {
+        const window = try exampleExe(state, api, common, "window", "example-window");
+        window.root_module.addLibraryPath(glfw_dir);
+        window.root_module.addRPath(glfw_dir);
+        window.root_module.linkSystemLibrary("glfw", .{});
+        build_step.dependOn(&window.step);
+        const window_run = b.addRunArtifact(window);
+        const window_step = b.step("example-window", "Open the GLFW window example.");
+        window_step.dependOn(&window_run.step);
+    } else {
+        std.log.info("Skipping the window example (pass -Dglfw=<dir containing libglfw.so>).", .{});
+    }
+}
+
+fn exampleExe(
+    state: *State,
+    api: *std.Build.Module,
+    common: *std.Build.Module,
+    subdir: []const u8,
+    name: []const u8,
+) !*std.Build.Step.Compile {
+    const b = state.build;
+    const mod = b.createModule(.{
+        .root_source_file = b.path(b.fmt("examples/{s}/main.zig", .{subdir})),
+        .target = state.target,
+        .optimize = state.optimize,
+        .link_libc = true,
+    });
+    mod.addImport("z_wgpu_native", api);
+    mod.addImport("examples_common", common);
+    if (state.wgpu_native_path == null) {
+        // Examples fall back to the runtime fetched by scripts/fetch-runtime.sh.
+        // Only the example modules link it; the bindings library stays
+        // runtime-agnostic.
+        mod.addObjectFile(b.path("lib/libwgpu_native.a"));
+        std.log.info("Examples link lib/libwgpu_native.a; pass -Dwgpu=<file> to override.", .{});
+    }
+    if (state.vulkan_dir) |vulkan_dir| {
+        mod.addLibraryPath(vulkan_dir);
+        mod.addRPath(vulkan_dir);
+        mod.linkSystemLibrary("vulkan", .{});
+    }
+    linkRuntimeLibs(state, mod);
+    return b.addExecutable(.{ .name = name, .root_module = mod });
 }
 
 fn cargoBuild(state: *State) !*Step {
@@ -269,6 +355,7 @@ fn library(state: *State) !*Step {
     lib_mod.addImport("c_wgpu_native", c_mod);
     mod.addImport("c_wgpu_native", c_mod);
     linkRuntime(state, mod);
+    state.api_mod = mod;
 
     const lib = state.build.addLibrary(.{
         .name = "z_wgpu_native",

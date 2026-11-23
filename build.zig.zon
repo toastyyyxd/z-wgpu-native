@@ -41,6 +41,7 @@
         "build",
         "src",
         "tests",
+        "examples",
         "root.zig",
         "support",
         "readme.md",
