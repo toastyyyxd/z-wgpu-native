@@ -216,6 +216,7 @@ pub const unimplemented_entry_points = handles.unimplemented_entry_points;
 pub const OnSubmittedWorkDoneResult = handles.OnSubmittedWorkDoneResult;
 pub const MapResult = handles.MapResult;
 pub const RequestAdapterResult = handles.RequestAdapterResult;
+pub const PopErrorScopeResult = handles.PopErrorScopeResult;
 pub const RequestDeviceResult = handles.RequestDeviceResult;
 pub const Adapter = handles.Adapter;
 pub const BindGroup = handles.BindGroup;

@@ -278,3 +278,47 @@ test "mapSync readback" {
     try std.testing.expectEqualSlices(u32, &input, result);
     staging.unmap();
 }
+
+test "popErrorScopeSync captures validation errors" {
+    const instance = z.handles.createInstance(null);
+    defer instance.release();
+
+    var adapter_response = try instance.requestAdapterSync(std.testing.io, std.testing.allocator, null);
+    defer adapter_response.deinit(std.testing.allocator);
+    const adapter = adapter_response.tryAdapter() catch |err| {
+        std.log.info("no adapter available ({s}), skipping popErrorScope test", .{@errorName(err)});
+        return;
+    };
+    defer adapter.release();
+
+    var device_response = try adapter.requestDeviceSync(std.testing.io, std.testing.allocator, instance, null);
+    defer device_response.deinit(std.testing.allocator);
+    const device = try device_response.tryDevice();
+    defer device.release();
+
+    // A scope with no errors reports no captured error.
+    device.pushErrorScope(.validation);
+    var clean = try device.popErrorScopeSync(std.testing.io, std.testing.allocator, .none);
+    defer clean.deinit(std.testing.allocator);
+    try std.testing.expect(!clean.hasError());
+    try std.testing.expectEqual(z.types.ErrorType.no_error, clean.@"type");
+    try std.testing.expectEqual(z.types.PopErrorScopeStatus.success, clean.status);
+    try std.testing.expectEqual(@as(usize, 0), clean.text().len);
+
+    // A validation error inside the scope is captured as data instead of aborting.
+    device.pushErrorScope(.validation);
+    const invalid = device.createBuffer(&z.types.BufferDescriptor{
+        .usage = .{},
+        .size = 4,
+    });
+    // wgpu-native reports validation errors but still returns a handle for the
+    // invalid object, so only the error scope tells us it failed.
+    if (invalid) |buffer| buffer.release();
+
+    var captured = try device.popErrorScopeSync(std.testing.io, std.testing.allocator, .none);
+    defer captured.deinit(std.testing.allocator);
+    try std.testing.expectEqual(z.types.PopErrorScopeStatus.success, captured.status);
+    try std.testing.expect(captured.hasError());
+    try std.testing.expectEqual(z.types.ErrorType.validation, captured.@"type");
+    try std.testing.expect(captured.text().len > 0);
+}

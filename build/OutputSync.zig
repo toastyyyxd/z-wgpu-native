@@ -15,13 +15,15 @@ pub const SyncDecl = struct {
     needs_device: bool,
     uses_instance: bool,
     has_message: bool,
-    status_zig: []const u8,
+    status_zig: ?[]const u8,
     out_field: ?[]const u8,
     out_handle: ?[]const u8,
     callback_info_zig: []const u8,
     trampoline: []const u8,
     params: []Param,
     cb_params: []CbParam,
+    /// Extra enum-valued callback payload fields (e.g. WGPUErrorType).
+    enum_fields: []EnumField,
     /// Use the *Raw method when the async method takes slices.
     use_raw_call: bool = false,
 };
@@ -31,12 +33,22 @@ pub const Param = struct {
     zig_type: []const u8,
 };
 
-pub const ParamKind = enum { status, handle, message };
+pub const ParamKind = enum { status, handle, message, enum_value };
 
 pub const CbParam = struct {
     name: []const u8,
+    /// Zig-safe spelling of `name` for code emission (`type` -> `@"type"`).
+    ident: []const u8,
     c_type: []const u8,
     kind: ParamKind,
+};
+
+pub const EnumField = struct {
+    ident: []const u8,
+    zig_type: []const u8,
+    default: []const u8,
+    /// For error-type enums: the tag that means "no error", if any.
+    ok_tag: ?[]const u8 = null,
 };
 
 fn isHandleType(mapping: *Mapping, name: []const u8) bool {
@@ -62,6 +74,45 @@ fn bareName(source: []const u8) []const u8 {
     return source[start..end];
 }
 
+/// Zig-safe spelling of a C parameter name, e.g. `type` -> `@"type"`.
+fn zigIdent(mapping: *Mapping, name: []const u8) ![]const u8 {
+    var buf: [256]u8 = undefined;
+    const escaped = Common.escapeName(name, &buf) catch name;
+    return mapping.arena.dupe(u8, escaped);
+}
+
+/// Default initializer for a generated enum-typed result field: the named value
+/// if the C enum has a zero enumerator, otherwise the generator's synthetic
+/// `@"undefined"` tag.
+fn enumZeroDefault(mapping: *Mapping, cname: []const u8) ![]const u8 {
+    const decl = mapping.enum_decls.get(cname) orelse return ".@\"undefined\"";
+    var it = decl.values.iterator();
+    while (it.next()) |entry| {
+        const init_node = entry.value_ptr.*.init.unwrap() orelse continue;
+        const value = Common.parseIntValue(mapping.ast.getNodeSource(init_node)) orelse continue;
+        if (value != 0) continue;
+        var buf1: [128]u8 = undefined;
+        var buf2: [128]u8 = undefined;
+        const vname = Common.escapeName(Common.zigValueName(entry.key_ptr.*, &buf1), &buf2) catch entry.key_ptr.*;
+        return std.fmt.allocPrint(mapping.arena, ".{s}", .{vname});
+    }
+    return ".@\"undefined\"";
+}
+
+/// For an error-type enum payload (WGPUErrorType), the tag meaning "no error".
+fn enumOkTag(mapping: *Mapping, cname: []const u8) !?[]const u8 {
+    const decl = mapping.enum_decls.get(cname) orelse return null;
+    var it = decl.values.iterator();
+    while (it.next()) |entry| {
+        if (Common.indexOfIgnoreCase(entry.key_ptr.*, "noerror") == null) continue;
+        var buf1: [128]u8 = undefined;
+        var buf2: [128]u8 = undefined;
+        const vname = Common.escapeName(Common.zigValueName(entry.key_ptr.*, &buf1), &buf2) catch entry.key_ptr.*;
+        return try mapping.arena.dupe(u8, vname);
+    }
+    return null;
+}
+
 /// Finds WGPUFuture functions and their callback infos.
 pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
     var out: std.ArrayList(SyncDecl) = .empty;
@@ -72,6 +123,13 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
 
         const ret_node = fn_decl.return_type.unwrap() orelse continue;
         if (!std.mem.eql(u8, mapping.ast.getNodeSource(ret_node), "WGPUFuture")) continue;
+
+        // Stubbed entry points cannot be waited on: the raw extern aborts. Check
+        // this before the shape checks so the log names the real reason.
+        if (mapping.unimplemented.contains(fn_decl.name)) {
+            std.log.warn("sync: skipping {s} (stubbed by wgpu-native; no sync wrapper can exist)", .{fn_decl.name});
+            continue;
+        }
 
         // Find the trailing callback-info parameter.
         var cb_idx: ?usize = null;
@@ -85,7 +143,7 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
             }
         }
         const cb_param_idx = cb_idx orelse {
-            std.log.warn("sync: {s} returns a future but has no callback-info parameter", .{fn_decl.name});
+            std.log.warn("sync: skipping {s} (returns a future but has no callback-info parameter; nothing to wait on)", .{fn_decl.name});
             continue;
         };
 
@@ -110,11 +168,6 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
             continue;
         };
 
-        if (mapping.unimplemented.contains(fn_decl.name)) {
-            std.log.warn("sync: skipping {s} (unimplemented in wgpu-native)", .{fn_decl.name});
-            continue;
-        }
-
         if (fn_decl.params.items.len == 0 or fn_decl.params.items[0].kind != .handle) continue;
         const receiver_c = bareName(mapping.ast.getNodeSource(fn_decl.params.items[0].type));
         const receiver = Common.zigHandleName(receiver_c);
@@ -134,6 +187,7 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
             method;
         const sync_name = try std.fmt.allocPrint(mapping.arena, "{s}Sync", .{base});
         var cb_params: std.ArrayList(CbParam) = .empty;
+        var enum_fields: std.ArrayList(EnumField) = .empty;
         var status_c: ?[]const u8 = null;
         var out_field: ?[]const u8 = null;
         var out_handle: ?[]const u8 = null;
@@ -144,31 +198,59 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
             const tname = bareName(cp.type);
             if (std.mem.startsWith(u8, cp.name, "userdata")) continue;
 
+            const ident = try zigIdent(mapping, cp.name);
+
             if (std.mem.eql(u8, tname, "WGPUStringView")) {
                 has_message = true;
                 try cb_params.append(mapping.arena, .{
                     .name = try mapping.arena.dupe(u8, cp.name),
+                    .ident = ident,
                     .c_type = "c.WGPUStringView",
                     .kind = .message,
                 });
                 continue;
             }
-            if (std.mem.endsWith(u8, tname, "Status") and mapping.enum_decls.contains(tname)) {
+            if (status_c == null and std.mem.endsWith(u8, tname, "Status") and mapping.enum_decls.contains(tname)) {
                 status_c = try mapping.arena.dupe(u8, tname);
                 try cb_params.append(mapping.arena, .{
                     .name = try mapping.arena.dupe(u8, cp.name),
+                    .ident = ident,
                     .c_type = try std.fmt.allocPrint(mapping.arena, "c.{s}", .{tname}),
                     .kind = .status,
                 });
                 continue;
             }
             if (isHandleType(mapping, tname)) {
+                if (out_handle != null) {
+                    // More than one handle in a completion payload is not a shape
+                    // the shared result helper models.
+                    unsupported = true;
+                    break;
+                }
                 out_field = try mapping.arena.dupe(u8, cp.name);
                 out_handle = Common.zigHandleName(tname);
                 try cb_params.append(mapping.arena, .{
                     .name = try mapping.arena.dupe(u8, cp.name),
+                    .ident = ident,
                     .c_type = try std.fmt.allocPrint(mapping.arena, "c.{s}", .{tname}),
                     .kind = .handle,
+                });
+                continue;
+            }
+            // Any other generated enum is carried into the result as an extra
+            // field (e.g. WGPUErrorType in PopErrorScope, WGPUDeviceLostReason).
+            if (mapping.enum_decls.contains(tname)) {
+                try enum_fields.append(mapping.arena, .{
+                    .ident = ident,
+                    .zig_type = try std.fmt.allocPrint(mapping.arena, "types.{s}", .{Common.zigEnumName(tname)}),
+                    .default = try enumZeroDefault(mapping, tname),
+                    .ok_tag = try enumOkTag(mapping, tname),
+                });
+                try cb_params.append(mapping.arena, .{
+                    .name = try mapping.arena.dupe(u8, cp.name),
+                    .ident = ident,
+                    .c_type = try std.fmt.allocPrint(mapping.arena, "c.{s}", .{tname}),
+                    .kind = .enum_value,
                 });
                 continue;
             }
@@ -177,8 +259,8 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
             break;
         }
 
-        if (unsupported or status_c == null) {
-            std.log.warn("sync: skipping {s} (callback payload is not status/handle/message)", .{fn_decl.name});
+        if (unsupported) {
+            std.log.warn("sync: skipping {s} (callback payload has parameters the wrapper cannot carry)", .{fn_decl.name});
             continue;
         }
 
@@ -220,7 +302,7 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
                 !std.mem.eql(u8, receiver, "Buffer") and !std.mem.eql(u8, receiver, "Queue"),
             .needs_device = std.mem.eql(u8, receiver, "Buffer") or std.mem.eql(u8, receiver, "Queue"),
             .has_message = has_message,
-            .status_zig = try std.fmt.allocPrint(mapping.arena, "types.{s}", .{status_c.?[4..]}),
+            .status_zig = if (status_c) |s| try std.fmt.allocPrint(mapping.arena, "types.{s}", .{s[4..]}) else null,
             .out_field = out_field,
             .out_handle = out_handle,
             .callback_info_zig = try std.fmt.allocPrint(mapping.arena, "types.{s}", .{cbi_name[4..]}),
@@ -228,6 +310,7 @@ pub fn discover(mapping: *Mapping) !std.ArrayList(SyncDecl) {
             .use_raw_call = Common.hasSlicePair(mapping, fn_decl, 1, fn_decl.params.items.len),
             .params = try params.toOwnedSlice(mapping.arena),
             .cb_params = try cb_params.toOwnedSlice(mapping.arena),
+            .enum_fields = try enum_fields.toOwnedSlice(mapping.arena),
         });
     }
 
@@ -245,13 +328,15 @@ fn capitalized(mapping: *Mapping, s: []const u8) []const u8 {
 pub fn writePrelude(buf: *std.array_list.Managed(u8), mapping: *Mapping, decls: []const SyncDecl) !void {
     _ = mapping;
     for (decls) |decl| {
-        try buf.print(
-            \\pub const {s} = struct {{
-            \\    status: {s} = .@"undefined",
-            \\
-        , .{ decl.result_type, decl.status_zig });
+        try buf.print("pub const {s} = struct {{\n", .{decl.result_type});
+        if (decl.status_zig) |status_zig| {
+            try buf.print("    status: {s} = .@\"undefined\",\n", .{status_zig});
+        }
         if (decl.out_field) |field| {
             try buf.print("    {s}: ?*{s} = null,\n", .{ field, decl.out_handle.? });
+        }
+        for (decl.enum_fields) |field| {
+            try buf.print("    {s}: {s} = {s},\n", .{ field.ident, field.zig_type, field.default });
         }
         if (decl.has_message) {
             try buf.appendSlice(
@@ -272,22 +357,43 @@ pub fn writePrelude(buf: *std.array_list.Managed(u8), mapping: *Mapping, decls: 
         if (std.mem.endsWith(u8, decl.result_type, "Result")) {
             const base_name = decl.result_type[0 .. decl.result_type.len - "Result".len];
             if (decl.out_handle) |h| {
-                try buf.print(
-                    \\    pub fn try{s}(self: *const @This()) {s}Error!*{s} {{
-                    \\        if (self.status == .@"undefined") return error.Error;
-                    \\        try self.status.toError();
-                    \\        return self.{s} orelse error.Error;
-                    \\    }}
-                    \\
-                , .{ h, decl.status_zig, h, decl.out_field.? });
-            } else {
+                if (decl.status_zig) |status_zig| {
+                    try buf.print(
+                        \\    pub fn try{s}(self: *const @This()) {s}Error!*{s} {{
+                        \\        if (self.status == .@"undefined") return error.Error;
+                        \\        try self.status.toError();
+                        \\        return self.{s} orelse error.Error;
+                        \\    }}
+                        \\
+                    , .{ h, status_zig, h, decl.out_field.? });
+                }
+            } else if (decl.status_zig) |status_zig| {
                 try buf.print(
                     \\    pub fn try{s}(self: *const @This()) {s}Error!void {{
                     \\        if (self.status == .@"undefined") return error.Error;
                     \\        try self.status.toError();
                     \\    }}
                     \\
-                , .{ base_name, decl.status_zig });
+                , .{ base_name, status_zig });
+            }
+        }
+        // An error-type enum payload (popErrorScope) reports the captured error
+        // in the payload rather than in the status, so expose it directly.
+        var error_helper_intro = true;
+        for (decl.enum_fields) |field| {
+            if (field.ok_tag) |ok_tag| {
+                if (error_helper_intro) {
+                    try buf.appendSlice("\n");
+                    error_helper_intro = false;
+                }
+                try buf.print(
+                    \\    /// The captured error type. wgpu-native reports it as payload data
+                    \\    /// (status stays success), so check this instead of the status.
+                    \\    pub fn hasError(self: *const @This()) bool {{
+                    \\        return self.{s} != .{s};
+                    \\    }}
+                    \\
+                , .{ field.ident, ok_tag });
             }
         }
         try buf.appendSlice("};\n\n");
@@ -303,18 +409,19 @@ pub fn writePrelude(buf: *std.array_list.Managed(u8), mapping: *Mapping, decls: 
         try buf.print("fn {s}(", .{decl.trampoline});
         for (decl.cb_params, 0..) |p, i| {
             if (i > 0) try buf.appendSlice(", ");
-            try buf.print("{s}: {s}", .{ p.name, p.c_type });
+            try buf.print("{s}: {s}", .{ p.ident, p.c_type });
         }
         try buf.appendSlice(", userdata1: ?*anyopaque, userdata2: ?*anyopaque) callconv(.c) void {\n");
         try buf.appendSlice("    _ = userdata2;\n");
         try buf.print("    const ctx: *{s} = @ptrCast(@alignCast(userdata1));\n", .{decl.ctx_type});
         for (decl.cb_params) |p| {
             switch (p.kind) {
-                .status => try buf.print("    ctx.response.status = @enumFromInt({s});\n", .{p.name}),
+                .status => try buf.print("    ctx.response.status = @enumFromInt({s});\n", .{p.ident}),
                 .handle => try buf.print(
                     "    ctx.response.{s} = if ({s}) |h| {s}.fromPtr(@ptrCast(h)) else null;\n",
-                    .{ decl.out_field.?, p.name, decl.out_handle.? },
+                    .{ decl.out_field.?, p.ident, decl.out_handle.? },
                 ),
+                .enum_value => try buf.print("    ctx.response.{s} = @enumFromInt({s});\n", .{ p.ident, p.ident }),
                 .message => {
                     if (!decl.has_message) continue;
                     try buf.print(
@@ -326,7 +433,7 @@ pub fn writePrelude(buf: *std.array_list.Managed(u8), mapping: *Mapping, decls: 
                         \\        }};
                         \\    }}
                         \\
-                    , .{ p.name, p.name });
+                    , .{ p.ident, p.ident });
                 },
             }
         }

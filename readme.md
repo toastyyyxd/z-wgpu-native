@@ -321,6 +321,15 @@ try mapped.tryMap();
 var done = try queue.onSubmittedWorkDoneSync(io, allocator, device, .none);
 defer done.deinit(allocator);
 try done.tryOnSubmittedWorkDone();
+
+// Error scopes are future-returning too, so they get a blocking form.
+device.pushErrorScope(.validation);
+const bad = device.createBuffer(&descriptor); // invalid descriptor
+if (bad) |buffer| buffer.release();
+var scope = try device.popErrorScopeSync(io, allocator, .none);
+defer scope.deinit(allocator);
+try std.testing.expect(scope.hasError());
+std.log.err("captured: {s}", .{scope.text()});
 ```
 
 Each wrapper returns a result value. `try` covers only the allocation of the
@@ -331,13 +340,24 @@ result. `text()` returns the message delivered by the callback, empty when
 there is none, and `deinit(allocator)` frees it.
 
 `requestAdapter` and `requestDevice` complete inside the call, so they take no
-timeout. `mapSync` and `onSubmittedWorkDoneSync` take a `std.Io.Timeout`.
+timeout. `mapSync`, `onSubmittedWorkDoneSync` and `popErrorScopeSync` take a
+`std.Io.Timeout`.
 `.none` blocks until the operation completes. A duration or deadline returns
 `error.Timeout` when it expires, leaving the operation pending; its callback
 frees the allocated state when it runs later. `instance.requestDeviceSync` is a
-shortcut that forwards to the adapter form. Sync wrappers are not generated for
-entry points wgpu-native stubs out (see
-[Entry points that currently abort](#entry-points-that-currently-abort)).
+shortcut that forwards to the adapter form.
+
+`popErrorScopeSync` carries the captured error as data rather than in the
+status: wgpu-native reports `status == .success` and puts the error in
+`result.@"type"` and `result.text()`, so check `result.hasError()`. The wrapper
+is generated from the callback payload shape (status, enums, handles, message),
+not from a name list, which is why `popErrorScope` gets one automatically.
+
+Sync wrappers are not generated for entry points wgpu-native stubs out (see
+[Entry points that currently abort](#entry-points-that-currently-abort)), and a
+future with no callback-info parameter has no completion context to wait on.
+`wgpuDeviceGetLostFuture` is both, so device loss stays callback-based
+(`deviceLostCallback`).
 
 ## Entry points that currently abort
 
