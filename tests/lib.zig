@@ -207,3 +207,40 @@ test "sync results zero-init and own their message" {
     defer owned.deinit(std.testing.allocator);
     try std.testing.expectEqualStrings("allocated message", owned.text());
 }
+
+test "fatal and stubbed entry-point manifests" {
+    try std.testing.expectEqual(@as(usize, 40), z.unimplemented_entry_points.len);
+    try std.testing.expect(z.fatal_entry_points.len > 0);
+
+    const expected_fatal = [_][]const u8{
+        "wgpuDeviceCreateRenderBundleEncoder",
+        "wgpuDevicePoll",
+        "wgpuQueueSubmit",
+        "wgpuSurfaceConfigure",
+        "wgpuSurfaceGetCurrentTexture",
+    };
+    for (expected_fatal) |name| {
+        var found = false;
+        for (z.fatal_entry_points) |entry| {
+            if (std.mem.eql(u8, entry, name)) {
+                found = true;
+                break;
+            }
+        }
+        try std.testing.expect(found);
+    }
+
+    var previous: ?[]const u8 = null;
+    for (z.fatal_entry_points) |name| {
+        try std.testing.expect(std.mem.startsWith(u8, name, "wgpu"));
+        if (previous) |prev| try std.testing.expect(std.mem.order(u8, prev, name) == .lt);
+        previous = name;
+    }
+
+    // A stub cannot also be a fatal path: stubbed calls never reach the runtime.
+    for (z.unimplemented_entry_points) |stub| {
+        for (z.fatal_entry_points) |fatal| {
+            try std.testing.expect(!std.mem.eql(u8, stub, fatal));
+        }
+    }
+}

@@ -3,6 +3,9 @@ pub const handles = @import("handles.zig");
 pub const callbacks = @import("callbacks.zig");
 pub const builders = @import("builders.zig");
 pub const c = @import("c_wgpu_native");
+/// Hand-written diagnostics: callback installation, message ring buffer,
+/// handle naming and error-scope helpers. Not touched by codegen.
+pub const diag = @import("diag.zig");
 pub const MapAsyncStatusError = types.MapAsyncStatusError;
 pub const MapAsyncStatus = types.MapAsyncStatus;
 pub const PolygonMode = types.PolygonMode;
@@ -213,6 +216,7 @@ pub const ImageSubresourceRange = types.ImageSubresourceRange;
 pub const SamplerDescriptorExtras = types.SamplerDescriptorExtras;
 pub const SubmissionIndex = types.SubmissionIndex;
 pub const unimplemented_entry_points = handles.unimplemented_entry_points;
+pub const fatal_entry_points = handles.fatal_entry_points;
 pub const OnSubmittedWorkDoneResult = handles.OnSubmittedWorkDoneResult;
 pub const MapResult = handles.MapResult;
 pub const RequestAdapterResult = handles.RequestAdapterResult;

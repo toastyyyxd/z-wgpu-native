@@ -55,6 +55,23 @@ pub const unimplemented_entry_points: []const []const u8 = &.{
     "wgpuTextureViewSetLabel",
 };
 
+/// Entry points whose error path calls handle_error_fatal, i.e. aborts the
+/// process. Error scopes and callbacks cannot capture these. Sorted by C name.
+pub const fatal_entry_points: []const []const u8 = &.{
+    "wgpuBufferGetConstMappedRange",
+    "wgpuBufferGetMappedRange",
+    "wgpuDeviceCreateRenderBundleEncoder",
+    "wgpuDevicePoll",
+    "wgpuInstanceCreateSurface",
+    "wgpuInstanceProcessEvents",
+    "wgpuQueueSubmit",
+    "wgpuQueueSubmitForIndex",
+    "wgpuRenderBundleEncoderFinish",
+    "wgpuSurfaceConfigure",
+    "wgpuSurfaceGetCurrentTexture",
+    "wgpuTextureRelease",
+};
+
 pub const OnSubmittedWorkDoneResult = struct {
     status: types.QueueWorkDoneStatus = .@"undefined",
     message: ?[]u8 = null,

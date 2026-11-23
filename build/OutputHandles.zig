@@ -19,6 +19,7 @@ pub fn writeHandlesAndFuncs(buf: *std.array_list.Managed(u8), mapping: *Mapping)
     );
 
     try writeUnimplementedList(buf, mapping);
+    try writeFatalList(buf, mapping);
 
     var sync_decls = try Sync.discover(mapping);
     defer sync_decls.deinit(mapping.gpa);
@@ -110,6 +111,30 @@ fn writeUnimplementedList(buf: *std.array_list.Managed(u8), mapping: *Mapping) !
     try buf.appendSlice(
         \\/// Stubbed by wgpu-native. Sorted by C name.
         \\pub const unimplemented_entry_points: []const []const u8 = &.{
+        \\
+    );
+    for (names.items) |name| {
+        try buf.print("    \"{s}\",\n", .{name});
+    }
+    try buf.appendSlice("};\n\n");
+}
+
+/// Emits the sorted C names whose error path aborts in wgpu-native.
+fn writeFatalList(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
+    var names: std.ArrayList([]const u8) = .empty;
+    defer names.deinit(mapping.gpa);
+    var it = mapping.fatal.keyIterator();
+    while (it.next()) |name| try names.append(mapping.gpa, name.*);
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lessThan);
+
+    try buf.appendSlice(
+        \\/// Entry points whose error path calls handle_error_fatal, i.e. aborts the
+        \\/// process. Error scopes and callbacks cannot capture these. Sorted by C name.
+        \\pub const fatal_entry_points: []const []const u8 = &.{
         \\
     );
     for (names.items) |name| {

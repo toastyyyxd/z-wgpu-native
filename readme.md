@@ -359,11 +359,45 @@ future with no callback-info parameter has no completion context to wait on.
 `wgpuDeviceGetLostFuture` is both, so device loss stays callback-based
 (`deviceLostCallback`).
 
+## Diagnostics
+
+`wgpu.diag.Diagnostics` records uncaptured validation errors, device-lost events
+and wgpu log messages instead of letting wgpu-native panic. Keep it in stable
+memory (heap or long-lived struct), install the log callback before creating the
+instance, and pass its callback infos to the device descriptor:
+
+```zig
+var diagnostics = wgpu.diag.Diagnostics.init();
+diagnostics.installLogCallback();
+
+var descriptor = wgpu.types.DeviceDescriptor{};
+descriptor.uncaptured_error_callback_info = diagnostics.uncapturedErrorCallbackInfo();
+descriptor.device_lost_callback_info = diagnostics.deviceLostCallbackInfo();
+
+var device_result = try instance.requestDeviceSync(io, allocator, adapter, &descriptor);
+defer device_result.deinit(allocator);
+const device = try device_result.tryDevice();
+
+diagnostics.dump(); // retained messages, oldest first
+diagnostics.errorCount();
+diagnostics.lastError(&buffer);
+```
+
+Scopes pair with it: `wgpu.diag.scope(device, .validation)` pushes, and
+`scope.end(io, allocator, .none)` pops and returns the `PopErrorScopeResult`
+shown above. A captured scope error does not reach the uncaptured callback.
+
 ## Entry points that currently abort
 
 wgpu-native stubs some entry points, and the generated methods for them are
 compile errors. The names are in `wgpu.unimplemented_entry_points`, and the raw
 extern stays available as `wgpu.c.<name>`.
+
+A second list, `wgpu.fatal_entry_points`, is parsed from the vendored runtime:
+these calls abort the process on error through wgpu-native's own
+`handle_error_fatal`, so neither error scopes nor the diagnostics callbacks can
+capture them. Keep them on the correct path and cover them with validation runs
+rather than trying to recover from their errors.
 
 ## Mapping C to Zig
 

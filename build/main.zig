@@ -50,6 +50,7 @@ pub fn main(init: std.process.Init) !void {
     try MapCallbacks.discover(mapping);
     try MapCallbacks.generate(mapping);
     try loadUnimplemented(init.io, gpa, arena, mapping);
+    try loadFatalEntryPoints(init.io, gpa, arena, mapping);
     try loadNullability(init.io, gpa, arena, mapping);
     try loadBuilderPairs(init.io, gpa, arena, mapping);
 
@@ -144,6 +145,49 @@ fn loadUnimplemented(io: Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, m
     if (mapping.unimplemented.count() == 0) {
         std.log.err("could not find any unimplemented wgpu-native entry points; are the vendor submodules checked out?", .{});
         return error.MissingVendorSources;
+    }
+}
+
+/// Entry points whose error path calls `handle_error_fatal`, i.e. the process
+/// aborts instead of reporting through an error scope or callback. Parsed from
+/// the vendored runtime so the manifest cannot drift.
+fn loadFatalEntryPoints(io: Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, mapping: *Mapping) !void {
+    const file = openFile(io, "vendor/wgpu-native/src/lib.rs") catch return;
+    defer Io.File.close(file, io);
+    const data = readFileAll(gpa, io, file) catch return;
+    defer gpa.free(data);
+
+    try collectFatalNames(data, gpa, arena, &mapping.fatal);
+
+    if (mapping.fatal.count() == 0) {
+        std.log.err("could not find any fatal wgpu-native entry points; are the vendor submodules checked out?", .{});
+        return error.MissingFatalManifest;
+    }
+}
+
+/// Scrapes `handle_error_fatal(<args>, "wgpuDeviceFoo", ...)` call sites. The
+/// function definition and panic messages are skipped because they are not
+/// wgpu entry-point identifiers.
+fn collectFatalNames(data: []const u8, gpa: std.mem.Allocator, arena: std.mem.Allocator, out: *std.StringHashMapUnmanaged(void)) !void {
+    const marker = "handle_error_fatal(";
+    var i: usize = 0;
+    while (std.mem.indexOfPos(u8, data, i, marker)) |start| {
+        i = start + marker.len;
+        const rest = data[i..];
+        const open_quote = std.mem.indexOfScalar(u8, rest, '"') orelse continue;
+        const tail = rest[open_quote + 1 ..];
+        const close_quote = std.mem.indexOfScalar(u8, tail, '"') orelse continue;
+        const name = tail[0..close_quote];
+        if (!std.mem.startsWith(u8, name, "wgpu")) continue;
+        var is_entry_point = true;
+        for (name) |ch| {
+            if (!std.ascii.isAlphanumeric(ch) and ch != '_') {
+                is_entry_point = false;
+                break;
+            }
+        }
+        if (!is_entry_point) continue;
+        try out.put(gpa, try arena.dupe(u8, name), {});
     }
 }
 
@@ -311,6 +355,30 @@ test "parses inline lib.rs stubs" {
     try std.testing.expectEqual(@as(usize, 1), set.count());
     try std.testing.expect(set.contains("wgpuGetInstanceFeatures"));
     try std.testing.expect(!set.contains("wgpuImplemented"));
+}
+
+test "parses fatal entry points" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var set: std.StringHashMapUnmanaged(void) = .empty;
+    defer set.deinit(std.testing.allocator);
+
+    try collectFatalNames(
+        \\fn handle_error_fatal(cause: ErrorCause, label: &str) {
+        \\    panic!("wgpu-native fatal validation error")
+        \\}
+        \\handle_error_fatal(cause, "wgpuQueueSubmit");
+        \\handle_error_fatal(
+        \\    cause,
+        \\    "wgpuSurfaceConfigure",
+        \\);
+        \\handle_error_fatal(cause, "not_an_entry_point");
+    , std.testing.allocator, arena, &set);
+
+    try std.testing.expectEqual(@as(usize, 2), set.count());
+    try std.testing.expect(set.contains("wgpuQueueSubmit"));
+    try std.testing.expect(set.contains("wgpuSurfaceConfigure"));
 }
 
 test "vendored sources list aborting entry points" {

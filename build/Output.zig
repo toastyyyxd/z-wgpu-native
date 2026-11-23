@@ -113,6 +113,9 @@ fn writeRootHeader(buf: *std.array_list.Managed(u8)) !void {
         \\pub const callbacks = @import("callbacks.zig");
         \\pub const builders = @import("builders.zig");
         \\pub const c = @import("c_wgpu_native");
+        \\/// Hand-written diagnostics: callback installation, message ring buffer,
+        \\/// handle naming and error-scope helpers. Not touched by codegen.
+        \\pub const diag = @import("diag.zig");
         \\
     );
 }

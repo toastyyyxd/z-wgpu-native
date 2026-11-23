@@ -322,3 +322,47 @@ test "popErrorScopeSync captures validation errors" {
     try std.testing.expectEqual(z.types.ErrorType.validation, captured.@"type");
     try std.testing.expect(captured.text().len > 0);
 }
+
+test "diag records errors and wraps error scopes" {
+    const instance = z.handles.createInstance(null);
+    defer instance.release();
+
+    var adapter_response = try instance.requestAdapterSync(std.testing.io, std.testing.allocator, null);
+    defer adapter_response.deinit(std.testing.allocator);
+    const adapter = adapter_response.tryAdapter() catch |err| {
+        std.log.info("no adapter available ({s}), skipping diagnostics test", .{@errorName(err)});
+        return;
+    };
+    defer adapter.release();
+
+    var diagnostics = z.diag.Diagnostics.init();
+    diagnostics.installLogCallback();
+
+    var descriptor: z.types.DeviceDescriptor = .{};
+    descriptor.uncaptured_error_callback_info = diagnostics.uncapturedErrorCallbackInfo();
+    descriptor.device_lost_callback_info = diagnostics.deviceLostCallbackInfo();
+
+    var device_response = try instance.requestDeviceSync(std.testing.io, std.testing.allocator, adapter, &descriptor);
+    defer device_response.deinit(std.testing.allocator);
+    const device = try device_response.tryDevice();
+    defer device.release();
+
+    // An error outside any scope reaches the callback and does not abort.
+    const uncaught = device.createBuffer(&z.types.BufferDescriptor{ .usage = .{}, .size = 4 });
+    if (uncaught) |buffer| buffer.release();
+    try std.testing.expect(diagnostics.errorCount() > 0);
+    var message_buffer: [512]u8 = undefined;
+    try std.testing.expect(diagnostics.lastError(&message_buffer).len > 0);
+
+    // The scope helper captures the next error instead of the callback seeing it.
+    const before = diagnostics.errorCount();
+    const scope = z.diag.scope(device, .validation);
+    const scoped = device.createBuffer(&z.types.BufferDescriptor{ .usage = .{}, .size = 4 });
+    if (scoped) |buffer| buffer.release();
+    var result = try scope.end(std.testing.io, std.testing.allocator, .none);
+    defer result.deinit(std.testing.allocator);
+
+    try std.testing.expect(result.hasError());
+    try std.testing.expect(result.text().len > 0);
+    try std.testing.expectEqual(before, diagnostics.errorCount());
+}

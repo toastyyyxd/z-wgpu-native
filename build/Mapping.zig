@@ -142,6 +142,9 @@ typedef_decls: std.StringHashMapUnmanaged(*TypedefDecl) = .empty,
 /// C entry points implemented as unimplemented!().
 unimplemented: std.StringHashMapUnmanaged(void) = .empty,
 
+/// Entry points whose error path calls handle_error_fatal(), i.e. aborts.
+fatal: std.StringHashMapUnmanaged(void) = .empty,
+
 /// WGPU_NULLABLE flags parsed from the headers.
 fn_nullability: std.StringHashMapUnmanaged(FnNullability) = .empty,
 
@@ -206,6 +209,7 @@ pub fn deinit(self: *@This()) void {
     self.callback_decls.deinit(self.gpa);
     self.typedef_decls.deinit(self.gpa);
     self.unimplemented.deinit(self.gpa);
+    self.fatal.deinit(self.gpa);
     self.fn_nullability.deinit(self.gpa);
     self.builder_pairs.deinit(self.gpa);
 }
