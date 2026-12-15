@@ -26,9 +26,9 @@ The first run fetches `libwgpu_native.a` for `aarch64-linux-android` into `lib/`
 `API=27 ./build-apk.sh` changes the minimum SDK from 25.
 
 The manifest targets API 27 and supports API 25. The default Zig target is
-`aarch64-linux-android.29` because Zig 0.17.1 only links dynamic Android object
-code at API 29 or newer without a bionic sysroot. The device linker loads the
-result on older releases when the library does not use newer libc symbols.
+`aarch64-linux-android.29` because dynamic Android object code needs API 29 or
+newer to link without a bionic sysroot. The device linker loads the result on
+older releases when the library does not use newer libc symbols.
 
 On first run, `build-apk.sh` pulls bionic, `libandroid.so`, `liblog.so`, and
 `libunwind.so` from the connected device into `lib/system-libs`. `build.zig`

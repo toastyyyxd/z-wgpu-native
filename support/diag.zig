@@ -23,8 +23,8 @@ pub const Entry = struct {
     }
 };
 
-/// A tiny spin lock: diagnostics callbacks can run on wgpu-owned threads and
-/// Zig 0.17's std.Io.Mutex needs an Io, which callbacks do not have.
+/// A tiny spin lock. Diagnostics callbacks can run on wgpu-owned threads, and
+/// std.Io.Mutex needs an Io, which callbacks do not have.
 const SpinLock = struct {
     locked: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 

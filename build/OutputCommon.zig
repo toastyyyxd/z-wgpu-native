@@ -396,7 +396,7 @@ pub fn stripCPtrPrefix(ctype: []const u8) []const u8 {
     return ctype;
 }
 
-/// std.ascii dropped indexOfIgnoreCase in 0.18, so codegen keeps its own copy.
+/// std.ascii does not provide indexOfIgnoreCase, so codegen keeps its own copy.
 pub fn indexOfIgnoreCase(haystack: []const u8, needle: []const u8) ?usize {
     if (needle.len == 0) return 0;
     if (needle.len > haystack.len) return null;

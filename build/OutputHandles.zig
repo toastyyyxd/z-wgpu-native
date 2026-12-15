@@ -6,7 +6,7 @@ const Sync = @import("OutputSync.zig");
 pub fn writeHandlesAndFuncs(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
     try buf.appendSlice("const std = @import(\"std\");\nconst c = @import(\"c_wgpu_native\");\nconst types = @import(\"types.zig\");\n\n");
     try buf.appendSlice(
-        \\// Zig 0.17 removed @bitCast for extern structs, so layouts are copied bytewise.
+        \\// Layouts are copied bytewise because @bitCast is not allowed for extern structs.
         \\// tests/abi.zig checks the layout.
         \\inline fn asC(comptime C: type, value: anytype) C {
         \\    var out: C = undefined;

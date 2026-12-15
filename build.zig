@@ -46,7 +46,7 @@ pub fn build(b: *std.Build) !void {
     state.do_tests = b.option(bool, "test", "Build the test suites (run them with `zig build test`).") orelse false;
     state.core_tests = b.option(bool, "core-tests", "Only build and run the abi/lib suites; no GPU, window or runtime library needed.") orelse false;
     state.skip_codegen = b.option(bool, "skip-codegen", "Use the checked-in src/ instead of regenerating it (cross builds).") orelse false;
-    // The 0.18 build API has no emulation flags, so the run step adds -fqemu/-fwine itself.
+    // The build API has no emulation flags, so the run step adds -fqemu/-fwine itself.
     state.test_cross = b.option(bool, "force-cross-tests", "Force run tests when crosscompiling regardless of emulation flags.") orelse false;
     state.test_headed = b.option(bool, "headed-tests", "Run headed tests on top of default headless tests") orelse false;
 
@@ -59,7 +59,7 @@ pub fn build(b: *std.Build) !void {
     const cargo_target_opt = b.option([]const u8, "cargo-target", "Override a more reliable Cargo target triple if `triples.zig` does not translate it correctly.");
     state.rust_triple = cargo_target_opt orelse try triples.rust(b.allocator, state.target.result);
 
-    // 0.18 moved Android from an OS tag to a Linux ABI.
+    // Some Zig targets use an OS tag for Android and others use a Linux ABI.
     const is_android = if (@hasField(std.Target.Os.Tag, "android"))
         state.target.result.os.tag == .android
     else

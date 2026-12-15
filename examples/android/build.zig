@@ -6,11 +6,11 @@ pub fn build(b: *std.Build) void {
             .cpu_arch = .aarch64,
             .os_tag = .linux,
             .abi = .android,
-            // Zig 0.17.1 only links dynamic Android object code at API >= 29:
-            // lower API levels ask for a bionic sysroot even when the object
-            // links no libc. The API level only affects the build; the device's
-            // own linker loads the result, so it still runs on older Android as
-            // long as it does not reference post-device libc symbols.
+            // Dynamic Android object code needs API 29 or newer to link without
+            // a bionic sysroot. Lower API levels ask for a sysroot even when the
+            // object links no libc. The API level only affects the build; the
+            // device's own linker loads the result, so it still runs on older
+            // Android as long as it does not reference post-device libc symbols.
             .android_api_level = 29,
         },
     });
