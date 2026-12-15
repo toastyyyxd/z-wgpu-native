@@ -87,10 +87,11 @@ jobs:
             experimental-features = nix-command flakes
             extra-substituters = https://nix-cache.toastyx.dev https://zig2nix.cachix.org
             extra-trusted-public-keys = carbon:jeqyrpj5bvQbe1UuSa/qiK6F5JC+euudPFNk+ZDc830= zig2nix.cachix.org-1:LSXEcFKIAN2NtNsznYLMbhEtyHHorV0caI2UgTIxk2k=
+      # Keep rustc's libLLVM.dylib from shadowing Nix clang's own copy.
       - name: Build aarch64-macos
         run: |
           set -eu
-          nix develop -c zig build -Dmode=full -Dskip-codegen -Doptimize=ReleaseFast
+          nix develop -c env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH zig build -Dmode=full -Dskip-codegen -Doptimize=ReleaseFast
           mkdir -p out
           for src in libwgpu_native.a libz_wgpu_native.a; do
             base="${src%.a}"

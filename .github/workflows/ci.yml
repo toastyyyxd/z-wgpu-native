@@ -148,8 +148,9 @@ jobs:
             extra-trusted-public-keys = carbon:jeqyrpj5bvQbe1UuSa/qiK6F5JC+euudPFNk+ZDc830= zig2nix.cachix.org-1:LSXEcFKIAN2NtNsznYLMbhEtyHHorV0caI2UgTIxk2k=
       - name: Run abi/lib suites natively
         run: nix develop -c zig build test -Dtest=true -Dmode=minimal -Dcore-tests=true
+      # Keep rustc's libLLVM.dylib from shadowing Nix clang's own copy.
       - name: Build the macOS runtime
-        run: nix develop -c zig build -Dmode=full -Dskip-codegen -Doptimize=ReleaseFast
+        run: nix develop -c env -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH zig build -Dmode=full -Dskip-codegen -Doptimize=ReleaseFast
       - name: Push to carbon cache
         if: github.event_name == 'push'
         continue-on-error: true

@@ -381,16 +381,18 @@
           # rustc ships an unversioned libLLVM.dylib. The dev shell adds the rust
           # toolchain lib directory to DYLD_LIBRARY_PATH, which makes Nix clang
           # load rustc's incompatible copy and abort the linker. Drop it.
-          IFS=: read -ra _dyld_entries <<< "$DYLD_LIBRARY_PATH"
+          _old_ifs="$IFS"
+          IFS=:
           _dyld_clean=""
-          for _entry in "''${_dyld_entries[@]}"; do
+          for _entry in $DYLD_LIBRARY_PATH; do
             case "$_entry" in
               */rust-default-*/lib|*/rustc-*/lib) ;;
-              *) _dyld_clean+="''${_dyld_clean:+:}$_entry" ;;
+              *) _dyld_clean="''${_dyld_clean:+$_dyld_clean:}$_entry" ;;
             esac
           done
+          IFS="$_old_ifs"
           export DYLD_LIBRARY_PATH="$_dyld_clean"
-          unset _dyld_entries _dyld_clean _entry
+          unset _old_ifs _dyld_clean _entry
         '';
         postPatch = ''
           ln -s ${hostPkgs.callPackage ./build.zig.zon.nix { }} $ZIG_GLOBAL_CACHE_DIR/p
