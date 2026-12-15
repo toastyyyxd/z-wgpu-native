@@ -1,0 +1,10 @@
+.{
+    .name = .wgpu_android_panel,
+    .version = "0.1.0",
+    .fingerprint = 0x2d6fdd80701a295a,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .z_wgpu_native = .{ .path = "../.." },
+    },
+    .paths = .{"."},
+}
