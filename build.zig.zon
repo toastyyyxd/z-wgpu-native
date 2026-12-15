@@ -46,7 +46,6 @@
         "root.zig",
         "support",
         "readme.md",
-        "wgpu-native-version",
         "LICENSE-MIT",
         "LICENSE-APACHE",
     },
