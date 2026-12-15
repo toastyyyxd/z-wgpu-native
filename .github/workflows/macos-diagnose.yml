@@ -1,0 +1,36 @@
+name: Diagnose macOS linker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: diagnose aarch64-macos linker
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://nix-cache.toastyx.dev https://zig2nix.cachix.org
+            extra-trusted-public-keys = carbon:jeqyrpj5bvQbe1UuSa/qiK6F5JC+euudPFNk+ZDc830= zig2nix.cachix.org-1:LSXEcFKIAN2NtNsznYLMbhEtyHHorV0caI2UgTIxk2k=
+      - name: Dump shell and linker paths
+        run: |
+          cat > /tmp/dump-linker.sh <<'EOF'
+          #!/usr/bin/env bash
+          printf 'LINKER_DYLD_LIBRARY_PATH=%s\n' "${DYLD_LIBRARY_PATH:-<unset>}" >&2
+          printf 'LINKER_DYLD_FALLBACK_LIBRARY_PATH=%s\n' "${DYLD_FALLBACK_LIBRARY_PATH:-<unset>}" >&2
+          exec cc "$@"
+          EOF
+          chmod +x /tmp/dump-linker.sh
+          nix develop -c sh -c 'printf "SHELL_DYLD_LIBRARY_PATH=%s\n" "${DYLD_LIBRARY_PATH:-<unset>}"; printf "SHELL_DYLD_FALLBACK_LIBRARY_PATH=%s\n" "${DYLD_FALLBACK_LIBRARY_PATH:-<unset>}"; printf "SHELL_CC=%s\n" "${CC:-<unset>}"; printf "SHELL_LIBCLANG_PATH=%s\n" "${LIBCLANG_PATH:-<unset>}"'
+          nix develop -c env CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/tmp/dump-linker.sh \
+            cargo build --target aarch64-apple-darwin --release \
+            --manifest-path vendor/wgpu-native/Cargo.toml
