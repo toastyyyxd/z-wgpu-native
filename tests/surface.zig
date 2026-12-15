@@ -11,12 +11,12 @@ pub fn createSurfaceFromGlfw(instance: *z.handles.Instance, window: ?*anyopaque)
                 const LPCWSTR = ?[*:0]const u16;
 
                 extern "c" fn glfwGetWin32Window(window: ?*anyopaque) ?HWND;
-                
+
                 extern "kernel32" fn GetModuleHandleW(lpModuleName: LPCWSTR) callconv(.c) ?HINSTANCE;
             };
 
             const hwnd = win32.glfwGetWin32Window(window) orelse return error.NoWin32Window;
-            
+
             const hinstance = win32.GetModuleHandleW(null) orelse return error.NoModuleHandle;
 
             var desc = z.builders.SurfaceDescriptorWithSurfaceSourceWindowsHWND{
@@ -32,12 +32,12 @@ pub fn createSurfaceFromGlfw(instance: *z.handles.Instance, window: ?*anyopaque)
                 extern "c" fn glfwGetWaylandDisplay() ?*anyopaque;
                 extern "c" fn glfwGetWaylandWindow(window: ?*anyopaque) ?*anyopaque;
                 extern "c" fn glfwGetX11Display() ?*anyopaque;
-                extern "c" fn glfwGetX11Window(window: ?*anyopaque) ?*anyopaque; 
+                extern "c" fn glfwGetX11Window(window: ?*anyopaque) ?*anyopaque;
                 extern "c" fn glfwGetPlatform() c_int; // GLFW 3.4+ feature to verify target
             };
 
             const wl_dpy = linux_glfw.glfwGetWaylandDisplay();
-            
+
             if (wl_dpy != null) {
                 const wl_sfc = linux_glfw.glfwGetWaylandWindow(window);
                 if (wl_sfc) |sfc| {

@@ -51,8 +51,8 @@ fn verifyEnum(comptime T: type, comptime name: [:0]const u8, failures: *u32) voi
     inline for (info.field_names, info.field_values) |f_name, f_value| {
         _ = @as(c_uint, @intCast(f_value));
         if (cEnumValue(name, f_name)) |c_val| {
-            if (@intFromEnum(@field(T, f_name)) != c_val) {
-                std.log.err("types.{s}.{s}: value {} != c.WGPU{s}_{s} ({})", .{ name, f_name, @intFromEnum(@field(T, f_name)), name, f_name, c_val });
+            if (@backingInt(@field(T, f_name)) != c_val) {
+                std.log.err("types.{s}.{s}: value {} != c.WGPU{s}_{s} ({})", .{ name, f_name, @backingInt(@field(T, f_name)), name, f_name, c_val });
                 failures.* += 1;
             }
         }

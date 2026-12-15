@@ -78,7 +78,7 @@ test "builder slice setters" {
 
 test "NativeDisplayHandle zero-init" {
     const dh: z.types.NativeDisplayHandle = .{};
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(dh.type));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(dh.type));
 }
 
 test "StringView roundtrip" {
@@ -123,16 +123,16 @@ test "DeviceDescriptor accepts typed callback infos" {
 test "enums without a C zero get a Zig-side zero tag" {
     // AdapterType has no C _Undefined, so the generator adds @"undefined" = 0.
     try std.testing.expect(!@hasDecl(z.c, "WGPUAdapterType_Undefined"));
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(z.types.AdapterType.@"undefined"));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(z.types.AdapterType.undefined));
 }
 
 test "descriptor zero-init defaults are deterministic" {
     const chain: z.types.ChainedStruct = .{};
     try std.testing.expect(chain.next == null);
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(chain.s_type));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(chain.s_type));
 
     const info: z.types.AdapterInfo = .{};
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(info.adapter_type));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(info.adapter_type));
     try std.testing.expectEqual(@as(u32, 0), info.vendor_id);
 
     const buffer: z.types.BufferDescriptor = .{};
@@ -140,7 +140,7 @@ test "descriptor zero-init defaults are deterministic" {
     try std.testing.expectEqual(@as(u64, 0), @as(u64, @bitCast(buffer.usage)));
 
     const descriptor: z.types.DeviceDescriptor = .{};
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(descriptor.device_lost_callback_info.mode));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(descriptor.device_lost_callback_info.mode));
     try std.testing.expect(descriptor.required_limits == null);
 }
 
@@ -183,7 +183,7 @@ test "out structs with C FreeMembers expose deinit" {
 
 test "sync results zero-init and own their message" {
     var adapter_result: z.RequestAdapterResult = .{};
-    try std.testing.expectEqual(z.types.RequestAdapterStatus.@"undefined", adapter_result.status);
+    try std.testing.expectEqual(z.types.RequestAdapterStatus.undefined, adapter_result.status);
     try std.testing.expectEqualStrings("", adapter_result.text());
     try std.testing.expectError(error.Error, adapter_result.tryAdapter());
     adapter_result.deinit(std.testing.allocator);
@@ -279,13 +279,13 @@ test "capability limit checks are sparse and name the violating field" {
 }
 
 test "supported feature values classify as core or native" {
-    const core = z.caps.classifyFeature(@intFromEnum(z.types.FeatureName.timestamp_query)).?;
+    const core = z.caps.classifyFeature(@backingInt(z.types.FeatureName.timestamp_query)).?;
     switch (core) {
         .core => |feature| try std.testing.expectEqual(z.types.FeatureName.timestamp_query, feature),
         .native => return error.TestUnexpectedResult,
     }
 
-    const native = z.caps.classifyFeature(@intFromEnum(z.types.NativeFeature.clear_texture)).?;
+    const native = z.caps.classifyFeature(@backingInt(z.types.NativeFeature.clear_texture)).?;
     switch (native) {
         .native => |feature| try std.testing.expectEqual(z.types.NativeFeature.clear_texture, feature),
         .core => return error.TestUnexpectedResult,
@@ -293,7 +293,7 @@ test "supported feature values classify as core or native" {
 
     try std.testing.expect(z.caps.classifyFeature(0x7fff_fff0) == null);
 
-    var raw = [_]u32{ 9, @intFromEnum(z.types.NativeFeature.pipeline_statistics_query), 0x7fff_fff0 };
+    var raw = [_]u32{ 9, @backingInt(z.types.NativeFeature.pipeline_statistics_query), 0x7fff_fff0 };
     const supported: z.types.SupportedFeatures = .{ .feature_count = raw.len, .features = @ptrCast(&raw) };
     try std.testing.expectEqualSlices(u32, &raw, z.caps.featureValues(&supported));
 }

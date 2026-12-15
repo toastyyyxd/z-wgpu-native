@@ -56,7 +56,7 @@ fn writeEnums(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
                 }
             }.lessThan,
         );
-        
+
         var has_zero = false;
         for (sorted_vals.items) |sv| {
             if (sv.value == 0) has_zero = true;
@@ -75,14 +75,14 @@ fn writeEnums(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
             }
             if (success_sv_i == null and v_one_sv_i != null) success_sv_i = v_one_sv_i.?;
             // if there's somehow no v=1 and no "success" key, warn and put everything in
-            if (success_sv_i == null) std.log.warn("warning: codegen: no success or v=1 key in status enum '{s}'", .{ cname });
+            if (success_sv_i == null) std.log.warn("warning: codegen: no success or v=1 key in status enum '{s}'", .{cname});
             try buf.print("pub const {s}Error = error{{\n", .{zname});
             for (sorted_vals.items, 0..) |sv, i| {
                 if (i == success_sv_i) continue;
                 var buf1: [128]u8 = undefined;
                 var buf2: [128]u8 = undefined;
                 const vname = try Common.escapeName(Common.upperFirst(sv.name, &buf1), &buf2);
-                try buf.print("    {s},\n", .{ vname });
+                try buf.print("    {s},\n", .{vname});
             }
             try buf.appendSlice("};\n\n");
         }
@@ -110,7 +110,7 @@ fn writeEnums(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
                 var buf3: [128]u8 = undefined;
                 const vname = try Common.escapeName(Common.zigValueName(sv.name, &buf1), &buf2);
                 const ename = try Common.escapeName(Common.upperFirst(sv.name, &buf1), &buf3);
-                try buf.print("            .{s} => return", .{ vname });
+                try buf.print("            .{s} => return", .{vname});
                 if (i != success_sv_i) try buf.print(" {s}Error.{s}", .{ zname, ename });
                 try buf.appendSlice(",\n");
             }
@@ -158,7 +158,9 @@ fn writeFlags(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
 
         // Sort by bit position
         std.sort.insertion(SortedVal, sorted_vals.items, {}, struct {
-            fn lt(_: void, a: SortedVal, b: SortedVal) bool { return a.bit < b.bit; }
+            fn lt(_: void, a: SortedVal, b: SortedVal) bool {
+                return a.bit < b.bit;
+            }
         }.lt);
 
         // Deduplicate by bit position (keep first occurrence)
@@ -248,7 +250,7 @@ fn writeFlags(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
 fn parseFlagBit(init_text: []const u8) u8 {
     if (std.mem.startsWith(u8, init_text, "@bitCast")) {
         const shift_pos = std.mem.indexOf(u8, init_text, "<<") orelse return 0;
-        const after = init_text[shift_pos + 2..];
+        const after = init_text[shift_pos + 2 ..];
         var i: usize = 0;
         while (i < after.len and !std.ascii.isDigit(after[i])) : (i += 1) {}
         if (i < after.len) {
@@ -475,4 +477,3 @@ pub fn writeSliceSetters(buf: *std.array_list.Managed(u8), mapping: *Mapping, de
         i += 1;
     }
 }
-

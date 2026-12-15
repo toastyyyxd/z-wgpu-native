@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const z = @import("z_wgpu_native");
-const surface_util = @import("./surface.zig"); 
+const surface_util = @import("./surface.zig");
 
 const GLFWwindow = opaque {};
 
@@ -40,23 +40,25 @@ test "triangle" {
     const surface = try surface_util.createSurfaceFromGlfw(instance, window);
     defer surface.unconfigure();
 
-
     std.log.info("requesting adapter...", .{});
 
     const AdapterCtx = struct {
         status: z.types.RequestAdapterStatus = undefined,
         adapter: ?*z.handles.Adapter = null,
     };
-    
+
     var adapter_ctx = AdapterCtx{};
     var adapter_ctx2: u8 = 0;
 
     const adapter_opts = z.types.RequestAdapterOptions{
-        .compatible_surface = surface, 
+        .compatible_surface = surface,
     };
 
     _ = instance.requestAdapter(&adapter_opts, z.callbacks.requestAdapterCallback(
-        AdapterCtx, u8, &adapter_ctx, &adapter_ctx2,
+        AdapterCtx,
+        u8,
+        &adapter_ctx,
+        &adapter_ctx2,
         struct {
             fn cb(ctx: *AdapterCtx, _: *u8, s: z.types.RequestAdapterStatus, a: ?*z.handles.Adapter, _: []const u8) void {
                 ctx.status = s;
@@ -75,7 +77,10 @@ test "triangle" {
     var dev_ctx = DeviceCtx{};
     var dev_ctx2: u8 = 0;
     _ = adapter.requestDevice(null, z.callbacks.requestDeviceCallback(
-        DeviceCtx, u8, &dev_ctx, &dev_ctx2,
+        DeviceCtx,
+        u8,
+        &dev_ctx,
+        &dev_ctx2,
         struct {
             fn cb(ctx: *DeviceCtx, _: *u8, s: z.types.RequestDeviceStatus, d: ?*z.handles.Device, _: []const u8) void {
                 ctx.status = s;
@@ -129,7 +134,7 @@ test "triangle" {
         },
         .primitive = .{
             .topology = .triangle_list,
-            .strip_index_format = .@"undefined",
+            .strip_index_format = .undefined,
             .front_face = .ccw,
             .cull_mode = .none,
         },

@@ -29,7 +29,7 @@ test "compute" {
 
     var dev_ctx = DeviceCtx{};
     var dev_ctx2: u8 = 0;
-    
+
     _ = adapter.requestDevice(null, z.callbacks.requestDeviceCallback(
         DeviceCtx,
         u8,
@@ -123,13 +123,13 @@ test "compute" {
     ));
 
     while (!map_ctx.mapped) {
-        _ = device.poll(true, null); 
+        _ = device.poll(true, null);
     }
 
     if (map_ctx.status != .success) return error.MapFailed;
 
     const mapped = staging_buffer.getMappedRange(0, numbers_size) orelse return error.MapFailed;
-    const result: []const u32 = @as([*]const u32, @alignCast(@ptrCast(mapped)))[0..numbers.len];
+    const result: []const u32 = @as([*]const u32, @ptrCast(@alignCast(mapped)))[0..numbers.len];
 
     std.log.info("results: {any}", .{result});
 
@@ -175,7 +175,7 @@ test "sync request failure carries status and message" {
     const instance = z.handles.createInstance(null);
     defer instance.release();
 
-    var options = z.types.RequestAdapterOptions{ .backend_type = .@"null" };
+    var options = z.types.RequestAdapterOptions{ .backend_type = .null };
     var response = try instance.requestAdapterSync(std.testing.io, std.testing.allocator, &options);
     defer response.deinit(std.testing.allocator);
 
@@ -274,7 +274,7 @@ test "mapSync readback" {
     try std.testing.expectEqual(z.types.MapAsyncStatus.success, mapped.status);
 
     const mapped_ptr = staging.getMappedRange(0, size) orelse return error.MapFailed;
-    const result: []const u32 = @as([*]const u32, @alignCast(@ptrCast(mapped_ptr)))[0..input.len];
+    const result: []const u32 = @as([*]const u32, @ptrCast(@alignCast(mapped_ptr)))[0..input.len];
     try std.testing.expectEqualSlices(u32, &input, result);
     staging.unmap();
 }
@@ -301,7 +301,7 @@ test "popErrorScopeSync captures validation errors" {
     var clean = try device.popErrorScopeSync(std.testing.io, std.testing.allocator, .none);
     defer clean.deinit(std.testing.allocator);
     try std.testing.expect(!clean.hasError());
-    try std.testing.expectEqual(z.types.ErrorType.no_error, clean.@"type");
+    try std.testing.expectEqual(z.types.ErrorType.no_error, clean.type);
     try std.testing.expectEqual(z.types.PopErrorScopeStatus.success, clean.status);
     try std.testing.expectEqual(@as(usize, 0), clean.text().len);
 
@@ -319,7 +319,7 @@ test "popErrorScopeSync captures validation errors" {
     defer captured.deinit(std.testing.allocator);
     try std.testing.expectEqual(z.types.PopErrorScopeStatus.success, captured.status);
     try std.testing.expect(captured.hasError());
-    try std.testing.expectEqual(z.types.ErrorType.validation, captured.@"type");
+    try std.testing.expectEqual(z.types.ErrorType.validation, captured.type);
     try std.testing.expect(captured.text().len > 0);
 }
 

@@ -104,18 +104,17 @@ pub fn zigValueName(name: []const u8, buf: []u8) []u8 {
 
 pub fn isZigKeyword(name: []const u8) bool {
     const keywords = [_][]const u8{
-        "null",    "error",   "undefined", "true",  "false",
-        "void",    "type",    "anytype",   "anyframe",
-        "comptime","inline",  "noalias",   "noinline",
-        "export",  "extern",  "packed",    "opaque",  "bitpack",
-        "async",   "await",   "suspend",   "resume",
-        "try",     "catch",   "and",       "or",     "orelse",
-        "if",      "else",    "switch",    "for",    "while",
-        "break",   "continue","return",    "fn",     "pub",
-        "const",   "var",     "threadlocal","usingnamespace",
-        "defer",   "errdefer","test",      "struct", "enum",   "union",
-        "allowzero","volatile","addrspace", "linksection",
-        "callconv","align",
+        "null",           "error",    "undefined", "true",     "false",
+        "void",           "type",     "anytype",   "anyframe", "comptime",
+        "inline",         "noalias",  "noinline",  "export",   "extern",
+        "packed",         "opaque",   "bitpack",   "async",    "await",
+        "suspend",        "resume",   "try",       "catch",    "and",
+        "or",             "orelse",   "if",        "else",     "switch",
+        "for",            "while",    "break",     "continue", "return",
+        "fn",             "pub",      "const",     "var",      "threadlocal",
+        "usingnamespace", "defer",    "errdefer",  "test",     "struct",
+        "enum",           "union",    "allowzero", "volatile", "addrspace",
+        "linksection",    "callconv", "align",
     };
     for (keywords) |kw| {
         if (std.mem.eql(u8, name, kw)) return true;
@@ -124,7 +123,7 @@ pub fn isZigKeyword(name: []const u8) bool {
 }
 
 pub fn escapeName(name: []const u8, buf: []u8) ![]u8 {
-    if (isZigKeyword(name)) return try std.fmt.bufPrint(buf, "@\"{s}\"", .{ name });
+    if (isZigKeyword(name)) return try std.fmt.bufPrint(buf, "@\"{s}\"", .{name});
     @memcpy(buf[0..name.len], name);
     return buf[0..name.len];
 }

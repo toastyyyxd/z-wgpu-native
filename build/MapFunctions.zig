@@ -74,7 +74,7 @@ fn resolveTypeKind(mapping: *Mapping, type_node: Ast.Node.Index) Mapping.FnParam
                 const type_name = mapping.ast.tokenSlice(mapping.ast.firstToken(type_node));
                 if (mapping.handle_decls.contains(removePtrPrefix(type_name))) return .handle;
                 if (std.mem.startsWith(u8, type_name, "WGPU") and
-                mapping.handle_decls.contains(std.fmt.bufPrint(&pname_buf, "{s}Impl", .{type_name}) catch unreachable)) return .handle;
+                    mapping.handle_decls.contains(std.fmt.bufPrint(&pname_buf, "{s}Impl", .{type_name}) catch unreachable)) return .handle;
                 if (mapping.struct_decls.contains(removePtrPrefix(type_name))) return .data_struct;
                 if (mapping.flag_decls.contains(type_name)) return .flags;
                 if (mapping.enum_decls.contains(removePtrPrefix(type_name))) return .enum_c;

@@ -170,7 +170,6 @@ fn writeStubBody(
     try buf.print("{s}@compileError(\"{s} is stubbed by wgpu-native; use wgpu.c.{s} for the raw extern (aborts at runtime)\");\n", .{ indent, fn_decl.name, fn_decl.name });
 }
 
-
 /// Emits `Handle.create` for `wgpuCreate<Handle>`. The free function stays.
 fn writeStaticConstructor(buf: *std.array_list.Managed(u8), mapping: *Mapping, hzname: []const u8) !void {
     var name_buf: [160]u8 = undefined;
@@ -526,7 +525,7 @@ fn writeHandleMethodImpl(buf: *std.array_list.Managed(u8), mapping: *Mapping, fn
         const otype = mapping.ast.getNodeSource(out_param.type);
         var inner_buf: [256]u8 = undefined;
         const mapped_otype = Common.mapCTypeRef(Common.stripCPtrPrefix(otype), &inner_buf, mapping, true);
-        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{status_type, mapped_otype}) catch unreachable;
+        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{ status_type, mapped_otype }) catch unreachable;
     } else if (returns_status) {
         actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!void", .{status_type}) catch unreachable;
     } else if (is_handle_ret) {
@@ -731,7 +730,7 @@ fn writeStandaloneFunc(buf: *std.array_list.Managed(u8), mapping: *Mapping, fn_d
 
         var zot_buf: [256]u8 = undefined;
         const zot = Common.mapCRefToTypesRef(mapped_otype_s, &zot_buf);
-        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{status_type, zot}) catch unreachable;
+        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{ status_type, zot }) catch unreachable;
     } else if (returns_status) {
         actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!void", .{status_type}) catch unreachable;
     } else if (is_handle_ret) {

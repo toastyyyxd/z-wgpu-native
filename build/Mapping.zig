@@ -55,14 +55,14 @@ pub const FnParam = struct {
 
 pub const FnParamKind = enum {
     unknown,
-    handle,      // WGPUAdapter, WGPUBuffer, etc.
+    handle, // WGPUAdapter, WGPUBuffer, etc.
     data_struct, // [*c]WGPUBufferDescriptor, etc.
-    string,      // WGPUStringView
-    bool_c,      // WGPUBool
-    flags,       // WGPUBufferUsage, etc.
-    enum_c,      // WGPUStatus, etc.
-    primitive,   // usize, u32, u64, f32
-    pointer,     // [*c]const u32, ?*const anyopaque, etc.
+    string, // WGPUStringView
+    bool_c, // WGPUBool
+    flags, // WGPUBufferUsage, etc.
+    enum_c, // WGPUStatus, etc.
+    primitive, // usize, u32, u64, f32
+    pointer, // [*c]const u32, ?*const anyopaque, etc.
 };
 
 pub const FnDecl = struct {
@@ -81,8 +81,8 @@ pub const FnReturnKind = enum {
     bool_c,
     flags,
     enum_c,
-    status,      // WGPUStatus specifically; maps to error union
-    future,      // WGPUFuture
+    status, // WGPUStatus specifically; maps to error union
+    future, // WGPUFuture
     primitive,
     pointer,
 };
