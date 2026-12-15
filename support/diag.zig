@@ -1,11 +1,4 @@
 //! Hand-written diagnostics for the generated bindings.
-//!
-//! wgpu-native is fatal-by-default: with no callbacks installed, the first
-//! uncaptured validation error panics, and a device loss panics too. Install
-//! these callback infos in the `DeviceDescriptor` (and enable the log callback
-//! before creating the instance) and failures become inspectable data instead.
-//!
-//! This module is not touched by codegen; it only uses the generated API.
 
 const std = @import("std");
 const c = @import("c_wgpu_native");
@@ -64,7 +57,7 @@ pub const Diagnostics = struct {
     warnings: u32 = 0,
     overwritten: u32 = 0,
     lost: bool = false,
-    lost_reason: types.DeviceLostReason = .@"undefined",
+    lost_reason: types.DeviceLostReason = .undefined,
 
     pub fn init() Diagnostics {
         return .{};

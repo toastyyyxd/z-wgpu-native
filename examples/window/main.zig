@@ -1,4 +1,4 @@
-//! Windowed example: GLFW window → Wayland/X11/Windows surface, swapchain,
+//! Windowed example: GLFW window -> Wayland/X11/Windows surface, swapchain,
 //! render loop. Press Escape to quit.
 //!
 //! Build (also needs the GLFW library):

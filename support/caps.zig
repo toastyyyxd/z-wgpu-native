@@ -1,8 +1,4 @@
 //! Hand-written capability helpers for the generated bindings.
-//!
-//! WebGPU exposes features and limits through plain enums/structs; these helpers
-//! turn "will this device do what I need?" into a check before requesting a
-//! device, instead of a validation error later.
 
 const std = @import("std");
 const types = @import("../src/types.zig");

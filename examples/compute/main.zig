@@ -1,11 +1,10 @@
-//! Headless compute example: double four u32 values on the GPU.
+//! Headless compute example. It doubles four u32 values on the GPU.
 //!
-//! This is the smallest complete z-wgpu-native program: instance, adapter,
-//! device, shader, pipeline, bind group, dispatch, readback. Everything
-//! asynchronous goes through the generated `std.Io` sync wrappers.
+//! The program creates an instance, adapter, device, shader, pipeline, bind
+//! group, and readback. Asynchronous calls use the generated `std.Io` sync
+//! wrappers.
 //!
-//! Run with:
-//!   zig build example-compute -Dwgpu=lib/libwgpu_native.a
+//! Run it with `zig build example-compute -Dwgpu=lib/libwgpu_native.a`.
 
 const std = @import("std");
 const wgpu = @import("z_wgpu_native");
@@ -111,7 +110,7 @@ pub fn main(init: std.process.Init) !void {
     try mapped.tryMap();
 
     const raw = staging.getMappedRange(0, byte_size) orelse return error.NotMapped;
-    const result: []const u32 = @as([*]const u32, @alignCast(@ptrCast(raw)))[0..input.len];
+    const result: []const u32 = @as([*]const u32, @ptrCast(@alignCast(raw)))[0..input.len];
     staging.unmap();
 
     std.debug.print("input:  {any}\n", .{input});

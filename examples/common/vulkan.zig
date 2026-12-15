@@ -1,9 +1,4 @@
 //! Point the Vulkan loader at the driver manifests this machine ships.
-//!
-//! NixOS puts Vulkan ICD manifests under `/run/opengl-driver/share/vulkan/icd.d`
-//! while the loader's compiled-in search path points at `/usr/share/vulkan`.
-//! wgpu-native dlopens the loader, so setting the standard override variables
-//! before creating the instance is enough to make the Vulkan backend available.
 
 const std = @import("std");
 

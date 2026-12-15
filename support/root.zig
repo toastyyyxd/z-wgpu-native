@@ -2,7 +2,7 @@
 //!
 //! `src/` is generated output and can be deleted and regenerated with
 //! `zig build -Dmode=codegen codegen`; everything callers need that is not
-//! generated lives here.
+//! generated is here.
 
 pub const diag = @import("diag.zig");
 pub const caps = @import("caps.zig");
