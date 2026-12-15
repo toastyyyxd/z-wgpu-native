@@ -367,16 +367,6 @@
       all = allPkg;
     };
 
-    apps = {
-      bundle = {
-        type = "app";
-        program = "${packages.default}/bin/default";
-      };
-      build   = env.app [] "zig build \"$@\"";
-      test    = env.app [] "zig build test -Dtest=true -- \"$@\"";
-      zig2nix = env.app [] "zig2nix \"$@\"";
-    };
-
     devShells = {
       default = env.mkShell {
         buildInputs = with hostPkgs; [ python314Packages.lizard gdb zls ];
@@ -434,6 +424,6 @@
     };
 
   in {
-    inherit packages apps devShells;
+    inherit packages devShells;
   }));
 }
