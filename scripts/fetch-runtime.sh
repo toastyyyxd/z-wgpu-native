@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Download a prebuilt wgpu-native runtime from the z-wgpu-native release assets
-# and unpack it into lib/ (and the C headers into include/).
+# and unpack it into lib/ and include/.
 #
-# Assets are named z-wgpu-native-<version>-<target>.tar.gz and published with
-# SHA256SUMS. The script verifies the checksum before extracting anything.
+# Assets are named z-wgpu-native-<version>-<target>.tar.gz, or .zip on Windows.
 set -euo pipefail
 
 REPO="${Z_WGPU_NATIVE_REPO:-toastyyyxd/z-wgpu-native}"
@@ -100,7 +99,13 @@ done
 
 need curl
 need tar
-need sha256sum
+if command -v sha256sum >/dev/null 2>&1; then
+    SHA256=(sha256sum -c -)
+elif command -v shasum >/dev/null 2>&1; then
+    SHA256=(shasum -a 256 -c -)
+else
+    die "required command not found: sha256sum or shasum"
+fi
 
 if [ -z "$TARGET" ]; then
     TARGET="$(detect_target)"
@@ -114,7 +119,15 @@ fi
 RELEASE="${RELEASE#v}"
 TAG="v${RELEASE}"
 
-ASSET="z-wgpu-native-${RELEASE}-${TARGET}.tar.gz"
+case "$TARGET" in
+    *windows*) ASSET_EXT="zip" ;;
+    *) ASSET_EXT="tar.gz" ;;
+esac
+if [ "$ASSET_EXT" = "zip" ]; then
+    need unzip
+fi
+
+ASSET="z-wgpu-native-${RELEASE}-${TARGET}.${ASSET_EXT}"
 ASSET_URL="${BASE_URL}/${TAG}/${ASSET}"
 SUMS_URL="${BASE_URL}/${TAG}/SHA256SUMS"
 
@@ -130,10 +143,14 @@ curl -fsSL -o "$tmp/SHA256SUMS" "$SUMS_URL" || die "could not download $SUMS_URL
 
 sums_line="$(grep -E "(^|[[:space:]])\.?/?${ASSET}\$" "$tmp/SHA256SUMS" | head -n 1 || true)"
 [ -n "$sums_line" ] || die "no checksum for $ASSET in SHA256SUMS"
-( cd "$tmp" && printf '%s\n' "$sums_line" | sha256sum -c - )
+( cd "$tmp" && printf '%s\n' "$sums_line" | "${SHA256[@]}" )
 
 mkdir -p "$tmp/extract"
-tar -xzf "$tmp/$ASSET" -C "$tmp/extract"
+if [ "$ASSET_EXT" = "zip" ]; then
+    unzip -q "$tmp/$ASSET" -d "$tmp/extract"
+else
+    tar -xzf "$tmp/$ASSET" -C "$tmp/extract"
+fi
 [ -d "$tmp/extract/lib" ] || die "release archive has no lib/ directory"
 
 mkdir -p "$DEST"
