@@ -9,8 +9,8 @@ cover more of the API.
 The bindings need the wgpu-native runtime library. From a checkout:
 
 ```sh
-# Download a prebuilt runtime into lib/ (or run: zig build -Dmode=full)
-scripts/fetch-runtime.sh
+# Download a prebuilt runtime for this host into lib/
+bash scripts/fetch-runtime.sh
 
 # Build the bindings and all examples
 zig build examples
@@ -34,13 +34,13 @@ examples rely on the Vulkan loader being in the dynamic linker's search path.
 | --- | --- |
 | `zig build example-compute` | headless compute: storage buffer, dispatch, `onSubmittedWorkDoneSync`, `mapSync`, result check |
 | `zig build example-offscreen` | render a fullscreen triangle to a texture, padded readback, `mapSync`, write `example-out.png` |
-| `zig build example-window` | GLFW window → surface, swapchain resize, render loop, `present` |
+| `zig build example-window` | GLFW window -> surface, swapchain resize, render loop, `present` |
 
 ```
 examples/
   common/png.zig       minimal RGBA8 PNG encoder used by the offscreen example
-  common/surface.zig   GLFW → Wayland/X11/Windows surface creation
-  common/vulkan.zig    NixOS Vulkan ICD lookup (no-op elsewhere)
+  common/surface.zig   GLFW -> Wayland/X11/Windows surface creation
+  common/vulkan.zig    Vulkan ICD lookup
   compute/main.zig     headless compute
   offscreen/main.zig   offscreen render + readback + PNG
   window/main.zig      windowed render loop
