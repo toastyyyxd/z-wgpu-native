@@ -21,7 +21,7 @@ Usage: scripts/fetch-runtime.sh [options]
 
 Options:
   --release <version>   Release without the leading "v" (default: latest)
-                        e.g. --release 1.3.0-zig0.18-dev
+                        e.g. --release 1.4.0-zig0.18-dev
   --target <target>     Release target (default: detected from this machine)
                         e.g. x86_64-linux-gnu, aarch64-linux-musl,
                              x86_64-windows-gnu, aarch64-macos

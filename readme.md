@@ -61,13 +61,13 @@ Tagged archives pin a specific release:
 
 ```sh
 # Zig master (this branch)
-zig fetch --save https://git.toastyx.dev/toasty/z-wgpu-native/archive/v1.3.0-zig0.18-dev.tar.gz
+zig fetch --save https://git.toastyx.dev/toasty/z-wgpu-native/archive/v1.4.0-zig0.18-dev.tar.gz
 
 # Zig 0.17.1 (stable)
-zig fetch --save https://git.toastyx.dev/toasty/z-wgpu-native/archive/v1.3.0-zig0.17.1.tar.gz
+zig fetch --save https://git.toastyx.dev/toasty/z-wgpu-native/archive/v1.4.0-zig0.17.1.tar.gz
 ```
 
-The plain `v1.3.0` tag is an alias for the stable line. Prefer an explicit
+The plain `v1.4.0` tag is an alias for the stable line. Prefer an explicit
 `-zig<version>` tag, like the two above, when you want to pin the version you
 support.
 
