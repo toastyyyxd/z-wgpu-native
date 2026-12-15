@@ -386,7 +386,7 @@
           _dyld_clean=""
           for _entry in $DYLD_LIBRARY_PATH; do
             case "$_entry" in
-              */rust-default-*/lib|*/rustc-*/lib) ;;
+              *-rust-default-*/lib|*-rustc-*/lib) ;;
               *) _dyld_clean="''${_dyld_clean:+$_dyld_clean:}$_entry" ;;
             esac
           done
