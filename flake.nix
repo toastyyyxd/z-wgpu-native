@@ -146,6 +146,7 @@
             -Wl,*.def) args+=("''${arg#-Wl,}") ;;
             -nolibc | -nodefaultlibs | -nostdlib) ;; # rust likes to do this for some reason but we are using zig's built in stuff
             -lmsvcrt) ;; # get rid of explicit msvcrt to prevent zig from looking for a dll thats not there
+            -lsynchronization) args+=("-lapi-ms-win-core-synch-l1-2-0") ;; # Map to the SDK import library
             -Wl,--fix-cortex-a53-843419 | --fix-cortex-a53-843419) ;; # gcc-only workaround, lld rejects it
             *) args+=("$arg") ;;
           esac
@@ -170,6 +171,7 @@
             -Wl,*.def) args+=("''${arg#-Wl,}") ;;
             -nolibc | -nodefaultlibs | -nostdlib) ;; # rust likes to do this for some reason but we are using zig's built in stuff
             -lmsvcrt) ;; # get rid of explicit msvcrt to prevent zig from looking for a dll thats not there
+            -lsynchronization) args+=("-lapi-ms-win-core-synch-l1-2-0") ;; # Map to the SDK import library
             -Wl,--fix-cortex-a53-843419 | --fix-cortex-a53-843419) ;; # gcc-only workaround, lld rejects it
             *) args+=("$arg") ;;
           esac
@@ -365,16 +367,6 @@
       all = allPkg;
     };
 
-    apps = {
-      bundle = {
-        type = "app";
-        program = "${packages.default}/bin/default";
-      };
-      build   = env.app [] "zig build \"$@\"";
-      test    = env.app [] "zig build test -Dtest=true -- \"$@\"";
-      zig2nix = env.app [] "zig2nix \"$@\"";
-    };
-
     devShells = {
       default = env.mkShell {
         buildInputs = with hostPkgs; [ python314Packages.lizard gdb zls ];
@@ -432,6 +424,6 @@
     };
 
   in {
-    inherit packages apps devShells;
+    inherit packages devShells;
   }));
 }

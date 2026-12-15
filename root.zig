@@ -1,8 +1,20 @@
-pub const types = @import("types.zig");
-pub const handles = @import("handles.zig");
-pub const callbacks = @import("callbacks.zig");
-pub const builders = @import("builders.zig");
+pub const types = @import("src/types.zig");
+pub const handles = @import("src/handles.zig");
+pub const callbacks = @import("src/callbacks.zig");
+pub const builders = @import("src/builders.zig");
 pub const c = @import("c_wgpu_native");
+
+/// Hand-written support code (diagnostics, capability helpers). Not
+/// touched by codegen; `src/` next to it is entirely generated.
+const support = @import("support/root.zig");
+pub const diag = support.diag;
+pub const caps = support.caps;
+
+/// Sentinels from the C headers (`WGPU_WHOLE_SIZE`, ...).
+pub const WHOLE_SIZE = c.WGPU_WHOLE_SIZE;
+pub const ARRAY_LAYER_COUNT_UNDEFINED = c.WGPU_ARRAY_LAYER_COUNT_UNDEFINED;
+pub const DEPTH_SLICE_UNDEFINED = c.WGPU_DEPTH_SLICE_UNDEFINED;
+pub const MIP_LEVEL_COUNT_UNDEFINED = c.WGPU_MIP_LEVEL_COUNT_UNDEFINED;
 pub const MapAsyncStatusError = types.MapAsyncStatusError;
 pub const MapAsyncStatus = types.MapAsyncStatus;
 pub const PolygonMode = types.PolygonMode;
@@ -213,9 +225,11 @@ pub const ImageSubresourceRange = types.ImageSubresourceRange;
 pub const SamplerDescriptorExtras = types.SamplerDescriptorExtras;
 pub const SubmissionIndex = types.SubmissionIndex;
 pub const unimplemented_entry_points = handles.unimplemented_entry_points;
+pub const fatal_entry_points = handles.fatal_entry_points;
 pub const OnSubmittedWorkDoneResult = handles.OnSubmittedWorkDoneResult;
 pub const MapResult = handles.MapResult;
 pub const RequestAdapterResult = handles.RequestAdapterResult;
+pub const PopErrorScopeResult = handles.PopErrorScopeResult;
 pub const RequestDeviceResult = handles.RequestDeviceResult;
 pub const Adapter = handles.Adapter;
 pub const BindGroup = handles.BindGroup;

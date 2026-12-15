@@ -6,7 +6,7 @@ const Sync = @import("OutputSync.zig");
 pub fn writeHandlesAndFuncs(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
     try buf.appendSlice("const std = @import(\"std\");\nconst c = @import(\"c_wgpu_native\");\nconst types = @import(\"types.zig\");\n\n");
     try buf.appendSlice(
-        \\// Zig 0.17 removed @bitCast for extern structs, so layouts are copied bytewise.
+        \\// Layouts are copied bytewise because @bitCast is not allowed for extern structs.
         \\// tests/abi.zig checks the layout.
         \\inline fn asC(comptime C: type, value: anytype) C {
         \\    var out: C = undefined;
@@ -19,6 +19,7 @@ pub fn writeHandlesAndFuncs(buf: *std.array_list.Managed(u8), mapping: *Mapping)
     );
 
     try writeUnimplementedList(buf, mapping);
+    try writeFatalList(buf, mapping);
 
     var sync_decls = try Sync.discover(mapping);
     defer sync_decls.deinit(mapping.gpa);
@@ -118,6 +119,30 @@ fn writeUnimplementedList(buf: *std.array_list.Managed(u8), mapping: *Mapping) !
     try buf.appendSlice("};\n\n");
 }
 
+/// Emits the sorted C names whose error path aborts in wgpu-native.
+fn writeFatalList(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void {
+    var names: std.ArrayList([]const u8) = .empty;
+    defer names.deinit(mapping.gpa);
+    var it = mapping.fatal.keyIterator();
+    while (it.next()) |name| try names.append(mapping.gpa, name.*);
+    std.mem.sort([]const u8, names.items, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lessThan);
+
+    try buf.appendSlice(
+        \\/// Entry points whose error path calls handle_error_fatal, i.e. aborts the
+        \\/// process. Error scopes and callbacks cannot capture these. Sorted by C name.
+        \\pub const fatal_entry_points: []const []const u8 = &.{
+        \\
+    );
+    for (names.items) |name| {
+        try buf.print("    \"{s}\",\n", .{name});
+    }
+    try buf.appendSlice("};\n\n");
+}
+
 fn writeAbortDoc(buf: *std.array_list.Managed(u8), mapping: *Mapping, fn_name: []const u8, indent: []const u8) !void {
     if (!mapping.unimplemented.contains(fn_name)) return;
     try buf.appendSlice(indent);
@@ -144,7 +169,6 @@ fn writeStubBody(
     }
     try buf.print("{s}@compileError(\"{s} is stubbed by wgpu-native; use wgpu.c.{s} for the raw extern (aborts at runtime)\");\n", .{ indent, fn_decl.name, fn_decl.name });
 }
-
 
 /// Emits `Handle.create` for `wgpuCreate<Handle>`. The free function stays.
 fn writeStaticConstructor(buf: *std.array_list.Managed(u8), mapping: *Mapping, hzname: []const u8) !void {
@@ -501,7 +525,7 @@ fn writeHandleMethodImpl(buf: *std.array_list.Managed(u8), mapping: *Mapping, fn
         const otype = mapping.ast.getNodeSource(out_param.type);
         var inner_buf: [256]u8 = undefined;
         const mapped_otype = Common.mapCTypeRef(Common.stripCPtrPrefix(otype), &inner_buf, mapping, true);
-        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{status_type, mapped_otype}) catch unreachable;
+        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{ status_type, mapped_otype }) catch unreachable;
     } else if (returns_status) {
         actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!void", .{status_type}) catch unreachable;
     } else if (is_handle_ret) {
@@ -706,7 +730,7 @@ fn writeStandaloneFunc(buf: *std.array_list.Managed(u8), mapping: *Mapping, fn_d
 
         var zot_buf: [256]u8 = undefined;
         const zot = Common.mapCRefToTypesRef(mapped_otype_s, &zot_buf);
-        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{status_type, zot}) catch unreachable;
+        actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!{s}", .{ status_type, zot }) catch unreachable;
     } else if (returns_status) {
         actual_ret_type = std.fmt.bufPrint(&actual_ret_buf, "{s}Error!void", .{status_type}) catch unreachable;
     } else if (is_handle_ret) {

@@ -26,11 +26,14 @@ const State = struct {
     c_includes: ?std.mem.SplitIterator(u8, std.mem.DelimiterType.any),
     wgpu_native_path: ?LazyPath,
     system_libs: []const u8,
+    glfw_dir: ?LazyPath,
+    vulkan_dir: ?LazyPath,
 
     cargo_step: ?*Step,
     translate_step: ?*Step,
     codegen_step: ?*Step,
     library_step: ?*Step,
+    api_mod: ?*std.Build.Module,
 };
 
 pub fn build(b: *std.Build) !void {
@@ -43,7 +46,7 @@ pub fn build(b: *std.Build) !void {
     state.do_tests = b.option(bool, "test", "Build the test suites (run them with `zig build test`).") orelse false;
     state.core_tests = b.option(bool, "core-tests", "Only build and run the abi/lib suites; no GPU, window or runtime library needed.") orelse false;
     state.skip_codegen = b.option(bool, "skip-codegen", "Use the checked-in src/ instead of regenerating it (cross builds).") orelse false;
-    // The 0.18 build API has no emulation flags, so the run step adds -fqemu/-fwine itself.
+    // The build API has no emulation flags, so the run step adds -fqemu/-fwine itself.
     state.test_cross = b.option(bool, "force-cross-tests", "Force run tests when crosscompiling regardless of emulation flags.") orelse false;
     state.test_headed = b.option(bool, "headed-tests", "Run headed tests on top of default headless tests") orelse false;
 
@@ -56,7 +59,7 @@ pub fn build(b: *std.Build) !void {
     const cargo_target_opt = b.option([]const u8, "cargo-target", "Override a more reliable Cargo target triple if `triples.zig` does not translate it correctly.");
     state.rust_triple = cargo_target_opt orelse try triples.rust(b.allocator, state.target.result);
 
-    // 0.18 moved Android from an OS tag to a Linux ABI.
+    // Some Zig targets use an OS tag for Android and others use a Linux ABI.
     const is_android = if (@hasField(std.Target.Os.Tag, "android"))
         state.target.result.os.tag == .android
     else
@@ -67,11 +70,14 @@ pub fn build(b: *std.Build) !void {
 
     state.wgpu_native_path = b.option(LazyPath, "wgpu", "Provide a prebuilt wgpu-native library to skip the cargo and rust dependencies. When the package is used as a dependency this also links that library into the exported `z_wgpu_native` module.");
     state.system_libs = b.option([]const u8, "system-libs", "Comma-separated system libraries to link into the exported `z_wgpu_native` module when -Dwgpu is provided (e.g. `X11,wayland-client`). Defaults to none; the consumer decides which window-system and platform libraries to bring.") orelse "";
+    state.glfw_dir = b.option(LazyPath, "glfw", "Directory containing libglfw.so; enables the window example.");
+    state.vulkan_dir = b.option(LazyPath, "vulkan", "Directory containing libvulkan.so.1; links the Vulkan loader for the examples (needed on NixOS).");
 
     state.cargo_step = null;
     state.translate_step = null;
     state.codegen_step = null;
     state.library_step = null;
+    state.api_mod = null;
 
     state.mode = b.option(Mode, "mode",
         \\
@@ -81,10 +87,8 @@ pub fn build(b: *std.Build) !void {
         \\ Note: You can provide a prebuilt wgpu_native library with `-Dwgpu=<path-to-file>` for tests.
         \\        For hermetic or deterministic builds, flake.nix provides coverage for crosscompilation as well.
     ) orelse
-        if (state.do_tests and state.wgpu_native_path != null) .codegen
-        else if (state.do_tests) .full
-        else .minimal;
-    std.log.info("Running a {any} build, change this with -Dmode=<minimal|codegen|full>.", .{ state.mode });
+        if (state.do_tests and state.wgpu_native_path != null) .codegen else if (state.do_tests) .full else .minimal;
+    std.log.info("Running a {any} build, change this with -Dmode=<minimal|codegen|full>.", .{state.mode});
 
     if (is_android and state.mode == .codegen) {
         std.log.err("translate-c cannot target Android; use -Dmode=full to build the runtime.", .{});
@@ -106,9 +110,10 @@ pub fn build(b: *std.Build) !void {
     }
 
     if (state.mode == .full and state.do_tests) {
-        std.log.info(\\
-                     \\If you would like to more efficently run tests or are having issues with the required rust toolchain,
-                     \\consider providing a prebuilt wgpu-native library with -Dwgpu=<path-to-file> to skip the cargo step.
+        std.log.info(
+            \\
+            \\If you would like to more efficently run tests or are having issues with the required rust toolchain,
+            \\consider providing a prebuilt wgpu-native library with -Dwgpu=<path-to-file> to skip the cargo step.
         , .{});
     }
     if (state.mode == .minimal and state.do_tests) {
@@ -143,7 +148,87 @@ pub fn build(b: *std.Build) !void {
             state.library_step.?.dependOn(codegen_s);
         }
         b.default_step.dependOn(state.library_step.?);
+        try examples(state);
     }
+}
+
+/// Example programs. They build from the exported module, so they exercise the
+/// same consumer-linking path as downstream projects. The compute and offscreen
+/// examples use the runtime in `lib/`. The window example also needs
+/// `-Dglfw=<libdir>`.
+fn examples(state: *State) !void {
+    const b = state.build;
+    if (!b.isRoot()) return; // example steps belong to the checkout, not to consumers
+    const api = state.api_mod orelse return;
+
+    const build_step = b.step("examples", "Build all example programs.");
+
+    const common = b.createModule(.{
+        .root_source_file = b.path("examples/common/root.zig"),
+        .target = state.target,
+        .optimize = state.optimize,
+        .link_libc = true,
+    });
+    common.addImport("z_wgpu_native", api);
+
+    const compute = try exampleExe(state, api, common, "compute", "example-compute");
+    build_step.dependOn(&compute.step);
+    const compute_run = b.addRunArtifact(compute);
+    const compute_step = b.step("example-compute", "Run the headless compute example.");
+    compute_step.dependOn(&compute_run.step);
+
+    const offscreen = try exampleExe(state, api, common, "offscreen", "example-offscreen");
+    build_step.dependOn(&offscreen.step);
+    const offscreen_run = b.addRunArtifact(offscreen);
+    const offscreen_step = b.step("example-offscreen", "Render example-out.png without a window.");
+    offscreen_step.dependOn(&offscreen_run.step);
+
+    if (state.glfw_dir) |glfw_dir| {
+        const window = try exampleExe(state, api, common, "window", "example-window");
+        window.root_module.addLibraryPath(glfw_dir);
+        window.root_module.addRPath(glfw_dir);
+        window.root_module.linkSystemLibrary("glfw", .{});
+        build_step.dependOn(&window.step);
+        const window_run = b.addRunArtifact(window);
+        const window_step = b.step("example-window", "Open the GLFW window example.");
+        window_step.dependOn(&window_run.step);
+    }
+}
+
+fn exampleExe(
+    state: *State,
+    api: *std.Build.Module,
+    common: *std.Build.Module,
+    subdir: []const u8,
+    name: []const u8,
+) !*std.Build.Step.Compile {
+    const b = state.build;
+    const mod = b.createModule(.{
+        .root_source_file = b.path(b.fmt("examples/{s}/main.zig", .{subdir})),
+        .target = state.target,
+        .optimize = state.optimize,
+        .link_libc = true,
+    });
+    mod.addImport("z_wgpu_native", api);
+    mod.addImport("examples_common", common);
+    if (state.wgpu_native_path == null) {
+        // Examples fall back to the runtime fetched by scripts/fetch-runtime.sh.
+        // Only the example modules link it; the bindings library stays
+        // runtime-agnostic.
+        mod.addObjectFile(b.path("lib/libwgpu_native.a"));
+    }
+    if (state.vulkan_dir) |vulkan_dir| {
+        mod.addLibraryPath(vulkan_dir);
+        mod.addRPath(vulkan_dir);
+        mod.linkSystemLibrary("vulkan", .{});
+    }
+    linkRuntimeLibs(state, mod);
+    const exe = b.addExecutable(.{ .name = name, .root_module = mod });
+    // With -Dmode=full the runtime and/or generated sources are build steps of
+    // their own; examples wait for them before compiling and linking.
+    if (state.cargo_step) |cargo| exe.step.dependOn(cargo);
+    if (state.codegen_step) |codegen_step| exe.step.dependOn(codegen_step);
+    return exe;
 }
 
 fn cargoBuild(state: *State) !*Step {
@@ -229,19 +314,19 @@ fn codegen(state: *State, translated_source: LazyPath) !*Step {
 
     const run = state.build.addRunArtifact(exe);
     run.addFileArg(translated_source);
-    run.step.dependOn(&run_tests.step); 
+    run.step.dependOn(&run_tests.step);
     const out = state.build.tmpPath();
     run.addDirectoryArg(out);
-    
+
     const update_source = state.build.addUpdateSourceFiles();
     update_source.addCopyFileToSource(out.path(state.build, "callbacks.zig"), "src/callbacks.zig");
     update_source.addCopyFileToSource(out.path(state.build, "handles.zig"), "src/handles.zig");
-    update_source.addCopyFileToSource(out.path(state.build, "root.zig"), "src/root.zig");
+    update_source.addCopyFileToSource(out.path(state.build, "root.zig"), "root.zig");
     update_source.addCopyFileToSource(out.path(state.build, "builders.zig"), "src/builders.zig");
     update_source.addCopyFileToSource(out.path(state.build, "types.zig"), "src/types.zig");
     update_source.step.dependOn(&run.step);
 
-    const step = state.build.step("codegen", "Runs codegen based on the translate-c output and copies it into src/.");
+    const step = state.build.step("codegen", "Runs codegen based on the translate-c output: implementation files into src/, the module entry point into root.zig.");
     step.dependOn(&update_source.step);
     return step;
 }
@@ -250,14 +335,14 @@ fn library(state: *State) !*Step {
     // The installed archive stays free of runtime link inputs: it is the
     // checked-in bindings, unrelated to any particular wgpu-native binary.
     const lib_mod = state.build.addModule("z_wgpu_native_impl", .{
-        .root_source_file = state.build.path("src/root.zig"),
+        .root_source_file = state.build.path("root.zig"),
         .optimize = state.optimize,
         .target = state.target,
     });
     // The module consumers import. When -Dwgpu supplies a prebuilt runtime it
     // carries the object file and the consumer-declared system libraries.
     const mod = state.build.addModule("z_wgpu_native", .{
-        .root_source_file = state.build.path("src/root.zig"),
+        .root_source_file = state.build.path("root.zig"),
         .optimize = state.optimize,
         .target = state.target,
     });
@@ -269,6 +354,7 @@ fn library(state: *State) !*Step {
     lib_mod.addImport("c_wgpu_native", c_mod);
     mod.addImport("c_wgpu_native", c_mod);
     linkRuntime(state, mod);
+    state.api_mod = mod;
 
     const lib = state.build.addLibrary(.{
         .name = "z_wgpu_native",
@@ -278,7 +364,7 @@ fn library(state: *State) !*Step {
 
     const step = &lib.step;
 
-    std.log.info("{s} consider tests.", .{ if (state.do_tests) "Will" else "Will not "});
+    std.log.info("{s} consider tests.", .{if (state.do_tests) "Will" else "Will not "});
     if (state.do_tests) {
         const lib_test_mod = state.build.addModule("z_wgpu_native_test_lib", .{
             .root_source_file = state.build.path("tests/lib.zig"),
@@ -375,7 +461,7 @@ fn library(state: *State) !*Step {
         test_step.dependOn(&state.build.addRunArtifact(rgbw_test).step);
         return test_step;
     }
-    
+
     return step;
 }
 

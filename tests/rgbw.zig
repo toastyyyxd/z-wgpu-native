@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const z = @import("z_wgpu_native");
-const surface_util = @import("./surface.zig"); 
+const surface_util = @import("./surface.zig");
 
 const GLFWwindow = opaque {};
 
@@ -219,7 +219,7 @@ test "rgbw" {
         },
         .depth_stencil = &.{
             .format = .depth24_plus,
-            .depth_write_enabled = .@"true",
+            .depth_write_enabled = .true,
             .depth_compare = .less,
             .stencil_front = .{},
             .stencil_back = .{},
@@ -263,9 +263,9 @@ test "rgbw" {
         .{ .pos = .{ -0.5, 0.5, -0.5 }, .col = .{ 1, 1, 0 } },
     };
     const cube_indices = [_]u32{
-        0, 1, 2, 2, 3, 0,
-        4, 5, 6, 6, 7, 4,
-        8, 9, 10, 10, 11, 8,
+        0,  1,  2,  2,  3,  0,
+        4,  5,  6,  6,  7,  4,
+        8,  9,  10, 10, 11, 8,
         12, 13, 14, 14, 15, 12,
         16, 17, 18, 18, 19, 16,
         20, 21, 22, 22, 23, 20,
@@ -283,7 +283,8 @@ test "rgbw" {
         1, 2, 4,
         2, 3, 4,
         3, 0, 4,
-        0, 3, 2, 2, 1, 0,
+        0, 3, 2,
+        2, 1, 0,
     };
 
     const cube_vb = device.createBuffer(&std.mem.zeroInit(z.types.BufferDescriptor, .{

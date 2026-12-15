@@ -1,168 +1,154 @@
 # Contributing
 
-The canonical repo is
-[git.toastyx.dev/toasty/z-wgpu-native](https://git.toastyx.dev/toasty/z-wgpu-native).
-It syncs to [github.com/toastyyyxd/z-wgpu-native](https://github.com/toastyyyxd/z-wgpu-native)
-automatically. Use the GitHub mirror for issues and pull requests.
+The canonical repository is
+[git.toastyx.dev/toasty/z-wgpu-native](https://git.toastyx.dev/toasty/z-wgpu-native),
+which syncs automatically to
+[github.com/toastyyyxd/z-wgpu-native](https://github.com/toastyyyxd/z-wgpu-native).
+Use the GitHub mirror for issues and pull requests.
 
-The workflow needs the pinned dev shell:
+## Getting started
 
-```sh
-nix develop          # Zig from zig2nix (master), zls, Rust toolchain for -Dmode=full
-```
-
-## Branches and tags
+### 1. Versioning
 
 | Branch | Zig | Tag convention |
 | --- | --- | --- |
 | `main` | 0.18.0-dev | `vX.Y.Z-zig0.18-dev` |
 | `zig-0.17.1` | 0.17.1 | `vX.Y.Z-zig0.17.1` |
 
-Releases are published only for tags with a `-zig` suffix (for example
-`vX.Y.Z-zig<version>`). The plain `vX.Y.Z` tag is an alias for the stable line so
-registries resolve a stable default.
+Releases are only published for tags with a `-zig` suffix (for example,
+`vX.Y.Z-zig<version>`). Plain `vX.Y.Z` tags act as aliases for the stable line.
 
-The branches differ only in Zig 0.18's renames (`packed struct` became
-`bitpack struct`, plus `std.meta` changes) and the pin/readme updates, so
-changes are cherry-picked between them.
+### 2. Clone with submodules
 
-## Build modes
+Package archives omit `vendor/`, so `-Dmode=codegen` and `-Dmode=full` require a
+git checkout with submodules initialized:
 
-| `-Dmode` | Uses | Needs clang/cargo? |
+```sh
+git clone --recurse-submodules https://github.com/toastyyyxd/z-wgpu-native
+cd z-wgpu-native
+```
+
+### 3. Enter the dev shell
+
+All supported Zig, ZLS, Rust, and NDK toolchains are pinned in `flake.nix`:
+
+```sh
+nix develop           # Zig master (from zig2nix), zls, and Rust toolchain for -Dmode=full
+nix develop .#android # Adds NDK r30 and Rust targets for Android builds
+```
+
+`nix develop .#android` configures `aarch64-linux-android`,
+`armv7-linux-androideabi`, and `x86_64-linux-android` (emulator ABI) targeting
+API 26, and exports the linker, archiver, and bindgen variables Cargo expects.
+
+## Code layout
+
+Keep hand-written changes out of generated files:
+
+- **Generated (do not edit by hand):** `root.zig` and `src/` (`types.zig`,
+  `handles.zig`, `callbacks.zig`, `builders.zig`, `c-wgpu.zig`). Users import
+  the root re-exports or access raw declarations via `wgpu.c`.
+- **Hand-written support:** `support/` (`root.zig`, `diag.zig`, `caps.zig`)
+  contains helpers that persist across codegen runs.
+- **Examples & scripts:** `examples/` (`compute`, `offscreen`, `window`) and
+  `scripts/fetch-runtime.sh` ship in archives for reference, though example build
+  steps are only created when building this repository directly.
+
+## Build modes and options
+
+| `-Dmode` | Behavior | Needs Clang / Cargo? |
 | --- | --- | --- |
-| `minimal` (default) | checked-in `src/` | no |
-| `codegen` | regenerates `src/` from `vendor/wgpu-native` headers | submodules only (no cargo) |
-| `full` | builds wgpu-native from vendored source, then creates `src/` | yes (cargo/rust) |
+| `minimal` (default) | Uses checked-in `src/` and `root.zig` | No |
+| `codegen` | Regenerates `src/` and `root.zig` from `vendor/wgpu-native` headers | Submodules only |
+| `full` | Builds `wgpu-native` from `vendor/` via Cargo, then runs codegen | Yes |
 
-Package archives do not include `vendor/`, so `-Dmode=codegen` and `-Dmode=full`
-need a repo checkout with submodules.
-
-Other options:
+### Common options
 
 | Option | Effect |
 | --- | --- |
-| `-Dtest=true` | build/install the test suites (run them with the `test` step) |
-| `-Dheaded-tests=true` | also run the windowed tests (`triangle`, `rgbw`) |
-| `-Dwgpu=<path>` | use a prebuilt wgpu-native library instead of building it, and link it into the exported `z_wgpu_native` module when the package is used as a dependency (required for tests with `-Dmode=minimal`/`codegen`) |
-| `-Dsystem-libs=<csv>` | system libraries linked into the exported module when `-Dwgpu` is set; comma-separated, empty by default |
-| `-Dforce-cross-tests` | run the tests when cross-compiling even without emulation flags |
-| `-Dcargo-target=<triple>` | override the Rust target triple if `triples.zig` guesses wrong |
-| `-Dc-includes=<path>` | extra include path for translate-c |
-| `-Dtarget=`, `-Dcpu=`, `-Doptimize=` | standard Zig target options |
+| `-Dtest=true` | Build and install test binaries (`zig-out/bin/{abi,lib,compute,triangle,rgbw}`). Must be paired with the `test` step to execute them. |
+| `-Dcore-tests=true` | Restrict tests to `abi` and `lib` (requires neither a GPU nor `libwgpu_native`). |
+| `-Dheaded-tests=true` | Include windowed tests (`triangle`, `rgbw`); requires a display and GLFW/X11/Wayland. |
+| `-Dwgpu=<path>` | Link a prebuilt `wgpu-native` library instead of building it (required for GPU tests under `minimal` or `codegen`). |
 
-## Supported targets
+### Cross-compilation & overrides
 
-`x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-linux-musl`,
-`aarch64-linux-musl`, `x86_64-windows-gnu`, `aarch64-windows-gnu`,
-`aarch64-linux-android`, `arm-linux-android`, `x86_64-linux-android`.
-
-GPU tests have only been run on `x86_64-linux-gnu`. `zig build` cross-compiles
-the declared targets, and the Android targets build through the `android` dev
-shell (see [Android](#android)). The linking table is in the
-[readme](readme.md#linking-the-runtime).
-
-## Android
-
-`nix develop .#android` adds NDK r30 and the Rust targets for
-`aarch64-linux-android`, `armv7-linux-androideabi` and `x86_64-linux-android`.
-The NDK clang wrappers target API 26, and the shell exports the linker, archiver
-and bindgen variables cargo needs. `x86_64` is the emulator ABI.
-
-```sh
-nix develop .#android -c zig build -Dmode=full -Dtarget=aarch64-linux-android
-nix develop .#android -c zig build -Dmode=full -Dtarget=arm-linux-android
-nix develop .#android -c zig build -Dmode=full -Dtarget=x86_64-linux-android
-```
-
-The dev-shell builds write `zig-out/lib/libwgpu_native.a`, so copy the archive out
-between builds if you need more than one. `-Dmode=full` skips codegen on Android, because Zig's translate-c cannot target
-Android without a libc sysroot, so the build reuses the checked-in `src/` and
-only rebuilds the runtime.
-
-For hermetic builds, use the flake packages:
-
-```sh
-nix build .#android              # aarch64-linux-android
-nix build .#arm-linux-android
-nix build .#x86_64-linux-android
-nix build .#all                  # every declared target
-```
-
-Each package installs the runtime and the generated bindings to `$out/lib/`
-(`libwgpu_native.a` and `libz_wgpu_native.a`).
+| Option | Effect |
+| --- | --- |
+| `-Dsystem-libs=<csv>` | Comma-separated system libraries linked when `-Dwgpu` is set (empty by default). |
+| `-Dforce-cross-tests` | Execute tests when cross-compiling even without emulator flags. |
+| `-Dcargo-target=<triple>` | Override the Rust target triple if `triples.zig` guesses wrong. |
+| `-Dc-includes=<path>` | Extra include path passed to `translate-c`. |
+| `-Dtarget=`, `-Dcpu=`, `-Doptimize=` | Standard Zig compilation options. |
 
 ## Testing
 
+The test suite is split into five binaries (verified on Zig master):
+
+- **`abi` & `lib`:** Extern-struct layout checks against C headers and
+  value-level unit tests. Need no GPU or runtime.
+- **`compute`:** Headless Vulkan compute and sync-wrapper tests.
+- **`triangle` & `rgbw`:** Windowed rendering and swapchain tests.
+
+### Fast local loop (prebuilt runtime)
+
+Fetch a matching runtime with `bash scripts/fetch-runtime.sh` (into `lib/`) or
+point `-Dwgpu` at an existing static library:
+
 ```sh
-# fast: prebuilt wgpu-native + checked-in src/
-zig build test -Dtest=true -Dmode=minimal -Dwgpu=/path/to/libwgpu_native.a
+# Core + headless compute suites
+zig build test -Dtest=true -Dmode=minimal -Dwgpu=lib/libwgpu_native.a
 
-# also run the windowed triangle/rgbw tests (needs a display)
-zig build test -Dtest=true -Dheaded-tests=true -Dmode=minimal -Dwgpu=/path/to/libwgpu_native.a
+# Include windowed triangle/rgbw suites (requires a display)
+zig build test -Dtest=true -Dheaded-tests=true -Dmode=minimal -Dwgpu=lib/libwgpu_native.a
+```
 
-# from the pinned dev shell
+### Dev shell
+
+```sh
 nix develop -c zig build test -Dtest=true                     # headless suites
 nix develop -c zig build test -Dtest=true -Dheaded-tests=true # + windowed suites
 ```
 
-The `test` step is required, because `-Dtest=true` alone only builds and installs
-the test binaries (`zig-out/bin/{abi,lib,compute,triangle,rgbw}`) without running
-them.
+### Cross-platform / CI suites
 
-Suites: `abi` (extern-struct layout), `lib` (value-level), `compute` (headless
-Vulkan), `triangle` and `rgbw` (windowed). Tested on `0.18.0-dev.1153`.
-
-`-Dcore-tests=true` builds and runs only the `abi` and `lib` suites, so it
-needs neither the GPU nor the wgpu-native runtime. That is what CI uses for the
-non-Linux targets:
+CI runs headless suites on Ubuntu, `abi`/`lib` suites on Windows via Wine, and
+`abi`/`lib` suites natively on macOS (best effort), while verifying that
+codegen produces zero diff and all nine Linux/Windows/Android targets cross-build.
+Windowed tests are skipped in CI because Nix-linked binaries depend on the dev
+shell's glibc, whereas Github CI runners have older glibc.
 
 ```sh
 # Windows ABI/value suites under Wine
 nix develop .#windows-tests -c zig build test -Dtest=true -Dmode=minimal \
   -Dcore-tests=true -Dforce-cross-tests=true -Dtarget=x86_64-windows-gnu -fwine
 
-# native macOS ABI/value suites (run on the macOS CI runner)
+# Native macOS ABI/value suites
 nix develop -c zig build test -Dtest=true -Dmode=minimal -Dcore-tests=true
 ```
 
-CI runs the headless suites on a GitHub-hosted ubuntu runner, the Windows
-`abi`/`lib` suites under Wine, and the `abi`/`lib` suites natively on a macOS
-runner (best effort). Windowed suites are not run in CI, because the Nix-linked
-test binaries need the dev shell's glibc, which a non-NixOS runner doesn't have.
-The build-matrix jobs attach the per-target libraries as run artifacts, and a
-`v*-zig*` tag publishes a GitHub release with per-target archives (and a
-combined tarball).
-
-## Code layout
-
-`src/` is generated: `types.zig` (structs, enums, flag sets), `handles.zig`
-(handle methods), `callbacks.zig` (trampolines), `builders.zig` (chained-struct
-builders), `root.zig` (the root re-exports), and `c-wgpu.zig` (raw translate-c
-output). The split is internal to the generator, so users only see the root re-exports
-and, for raw names, `wgpu.c`.
-
 ## Refreshing the bindings
 
-Generated code is tied to one wgpu-native release. `wgpu-native-version` records
-the tag, the wgpu-native commit and the nested `webgpu-headers` commit. Bump all
-three together, then regenerate once:
+Generated bindings are usually pinned to a single `wgpu-native` release.
 
-```sh
-git submodule update --init --recursive
-nix develop -c zig build -Dmode=codegen   # rewrites src/ in a single pass
-git diff src/                             # review, then commit
-```
+1. Update submodules and run codegen inside `nix develop`:
+   ```sh
+   git submodule update --init --recursive
+   nix develop -c zig build -Dmode=codegen
+   ```
+2. Verify idempotency and review the diff:
+   ```sh
+   nix develop -c zig build -Dmode=codegen   # second pass must leave zero diff
+   git diff root.zig src/
+   ```
 
-`-Dmode=codegen` reruns `translate-c` on `vendor/wgpu-native/ffi/wgpu.h` and
-rewrites the ergonomic layers. The generator reads translate-c output directly,
-so one pass is enough after a header bump, but a second pass must leave `src/`
-unchanged. Codegen fails on leaks and runs the generator tests.
+### Codegen details
 
-Run codegen inside `nix develop`. translate-c records absolute include paths in
-`src/c-wgpu.zig`, so regenerating outside the pinned dev shell rewrites those
-comments even when nothing else changed.
-
-## AI disclosure
-
-This codebase uses LLM/AI for development. The generated bindings are covered by
-the test suites, so review anything you depend on.
+- **Always run inside `nix develop`:** `translate-c` embeds absolute include
+  paths in comments inside `src/c-wgpu.zig`; running outside the pinned shell
+  creates noisy path diffs even when headers haven't changed.
+- **Clean regeneration:** Because `src/` is disposable and `support/` is never
+  touched, `rm -rf src/ && nix develop -c zig build -Dmode=codegen codegen` is
+  safe whenever you want to ensure no stale files remain.
+- **Built-in checks:** Codegen runs the generator unit tests and fails on any
+  allocator leaks.

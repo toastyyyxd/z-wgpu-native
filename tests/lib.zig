@@ -78,7 +78,7 @@ test "builder slice setters" {
 
 test "NativeDisplayHandle zero-init" {
     const dh: z.types.NativeDisplayHandle = .{};
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(dh.type));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(dh.type));
 }
 
 test "StringView roundtrip" {
@@ -123,16 +123,16 @@ test "DeviceDescriptor accepts typed callback infos" {
 test "enums without a C zero get a Zig-side zero tag" {
     // AdapterType has no C _Undefined, so the generator adds @"undefined" = 0.
     try std.testing.expect(!@hasDecl(z.c, "WGPUAdapterType_Undefined"));
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(z.types.AdapterType.@"undefined"));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(z.types.AdapterType.undefined));
 }
 
 test "descriptor zero-init defaults are deterministic" {
     const chain: z.types.ChainedStruct = .{};
     try std.testing.expect(chain.next == null);
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(chain.s_type));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(chain.s_type));
 
     const info: z.types.AdapterInfo = .{};
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(info.adapter_type));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(info.adapter_type));
     try std.testing.expectEqual(@as(u32, 0), info.vendor_id);
 
     const buffer: z.types.BufferDescriptor = .{};
@@ -140,7 +140,7 @@ test "descriptor zero-init defaults are deterministic" {
     try std.testing.expectEqual(@as(u64, 0), @as(u64, @bitCast(buffer.usage)));
 
     const descriptor: z.types.DeviceDescriptor = .{};
-    try std.testing.expectEqual(@as(u32, 0), @intFromEnum(descriptor.device_lost_callback_info.mode));
+    try std.testing.expectEqual(@as(u32, 0), @backingInt(descriptor.device_lost_callback_info.mode));
     try std.testing.expect(descriptor.required_limits == null);
 }
 
@@ -183,7 +183,7 @@ test "out structs with C FreeMembers expose deinit" {
 
 test "sync results zero-init and own their message" {
     var adapter_result: z.RequestAdapterResult = .{};
-    try std.testing.expectEqual(z.types.RequestAdapterStatus.@"undefined", adapter_result.status);
+    try std.testing.expectEqual(z.types.RequestAdapterStatus.undefined, adapter_result.status);
     try std.testing.expectEqualStrings("", adapter_result.text());
     try std.testing.expectError(error.Error, adapter_result.tryAdapter());
     adapter_result.deinit(std.testing.allocator);
@@ -206,4 +206,94 @@ test "sync results zero-init and own their message" {
     };
     defer owned.deinit(std.testing.allocator);
     try std.testing.expectEqualStrings("allocated message", owned.text());
+}
+
+test "fatal and stubbed entry-point manifests" {
+    try std.testing.expectEqual(@as(usize, 40), z.unimplemented_entry_points.len);
+    try std.testing.expect(z.fatal_entry_points.len > 0);
+
+    const expected_fatal = [_][]const u8{
+        "wgpuDeviceCreateRenderBundleEncoder",
+        "wgpuDevicePoll",
+        "wgpuQueueSubmit",
+        "wgpuSurfaceConfigure",
+        "wgpuSurfaceGetCurrentTexture",
+    };
+    for (expected_fatal) |name| {
+        var found = false;
+        for (z.fatal_entry_points) |entry| {
+            if (std.mem.eql(u8, entry, name)) {
+                found = true;
+                break;
+            }
+        }
+        try std.testing.expect(found);
+    }
+
+    var previous: ?[]const u8 = null;
+    for (z.fatal_entry_points) |name| {
+        try std.testing.expect(std.mem.startsWith(u8, name, "wgpu"));
+        if (previous) |prev| try std.testing.expect(std.mem.order(u8, prev, name) == .lt);
+        previous = name;
+    }
+
+    // A stub cannot also be a fatal path: stubbed calls never reach the runtime.
+    for (z.unimplemented_entry_points) |stub| {
+        for (z.fatal_entry_points) |fatal| {
+            try std.testing.expect(!std.mem.eql(u8, stub, fatal));
+        }
+    }
+}
+
+test "sentinel constants are re-exported" {
+    try std.testing.expectEqual(std.math.maxInt(u64), z.WHOLE_SIZE);
+    try std.testing.expectEqual(std.math.maxInt(u32), z.ARRAY_LAYER_COUNT_UNDEFINED);
+    try std.testing.expectEqual(std.math.maxInt(u32), z.DEPTH_SLICE_UNDEFINED);
+    try std.testing.expectEqual(std.math.maxInt(u32), z.MIP_LEVEL_COUNT_UNDEFINED);
+}
+
+test "capability limit checks are sparse and name the violating field" {
+    const supported: z.types.Limits = .{
+        .max_buffer_size = 256 * 1024 * 1024,
+        .max_storage_buffer_binding_size = 128 * 1024 * 1024,
+        .max_uniform_buffer_binding_size = 64 * 1024,
+        .max_texture_dimension2d = 8192,
+    };
+
+    // A zero field means "not required", so a partial literal passes.
+    const satisfiable: z.types.Limits = .{
+        .max_buffer_size = 64 * 1024 * 1024,
+        .max_uniform_buffer_binding_size = 16 * 1024,
+    };
+    try std.testing.expect(z.caps.checkLimits(satisfiable, supported) == null);
+    try z.caps.requireLimits(satisfiable, supported);
+
+    const too_large: z.types.Limits = .{
+        .max_storage_buffer_binding_size = 512 * 1024 * 1024,
+    };
+    const violation = z.caps.checkLimits(too_large, supported).?;
+    try std.testing.expectEqualStrings("max_storage_buffer_binding_size", violation.field);
+    try std.testing.expectEqual(@as(u64, 512 * 1024 * 1024), violation.requested);
+    try std.testing.expectEqual(@as(u64, 128 * 1024 * 1024), violation.supported);
+    try std.testing.expectError(error.LimitExceeded, z.caps.requireLimits(too_large, supported));
+}
+
+test "supported feature values classify as core or native" {
+    const core = z.caps.classifyFeature(@backingInt(z.types.FeatureName.timestamp_query)).?;
+    switch (core) {
+        .core => |feature| try std.testing.expectEqual(z.types.FeatureName.timestamp_query, feature),
+        .native => return error.TestUnexpectedResult,
+    }
+
+    const native = z.caps.classifyFeature(@backingInt(z.types.NativeFeature.clear_texture)).?;
+    switch (native) {
+        .native => |feature| try std.testing.expectEqual(z.types.NativeFeature.clear_texture, feature),
+        .core => return error.TestUnexpectedResult,
+    }
+
+    try std.testing.expect(z.caps.classifyFeature(0x7fff_fff0) == null);
+
+    var raw = [_]u32{ 9, @backingInt(z.types.NativeFeature.pipeline_statistics_query), 0x7fff_fff0 };
+    const supported: z.types.SupportedFeatures = .{ .feature_count = raw.len, .features = @ptrCast(&raw) };
+    try std.testing.expectEqualSlices(u32, &raw, z.caps.featureValues(&supported));
 }

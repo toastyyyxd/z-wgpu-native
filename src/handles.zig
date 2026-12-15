@@ -2,7 +2,7 @@ const std = @import("std");
 const c = @import("c_wgpu_native");
 const types = @import("types.zig");
 
-// Zig 0.17 removed @bitCast for extern structs, so layouts are copied bytewise.
+// Layouts are copied bytewise because @bitCast is not allowed for extern structs.
 // tests/abi.zig checks the layout.
 inline fn asC(comptime C: type, value: anytype) C {
     var out: C = undefined;
@@ -53,6 +53,23 @@ pub const unimplemented_entry_points: []const []const u8 = &.{
     "wgpuTextureGetTextureBindingViewDimension",
     "wgpuTextureSetLabel",
     "wgpuTextureViewSetLabel",
+};
+
+/// Entry points whose error path calls handle_error_fatal, i.e. aborts the
+/// process. Error scopes and callbacks cannot capture these. Sorted by C name.
+pub const fatal_entry_points: []const []const u8 = &.{
+    "wgpuBufferGetConstMappedRange",
+    "wgpuBufferGetMappedRange",
+    "wgpuDeviceCreateRenderBundleEncoder",
+    "wgpuDevicePoll",
+    "wgpuInstanceCreateSurface",
+    "wgpuInstanceProcessEvents",
+    "wgpuQueueSubmit",
+    "wgpuQueueSubmitForIndex",
+    "wgpuRenderBundleEncoderFinish",
+    "wgpuSurfaceConfigure",
+    "wgpuSurfaceGetCurrentTexture",
+    "wgpuTextureRelease",
 };
 
 pub const OnSubmittedWorkDoneResult = struct {
@@ -169,6 +186,54 @@ fn requestAdapterSyncTrampoline(status: c.WGPURequestAdapterStatus, adapter: c.W
             ctx.done = true;
             return;
         };
+    }
+    ctx.done = true;
+}
+
+pub const PopErrorScopeResult = struct {
+    status: types.PopErrorScopeStatus = .@"undefined",
+    @"type": types.ErrorType = .@"undefined",
+    message: ?[]u8 = null,
+
+    pub fn text(self: *const @This()) []const u8 {
+        return self.message orelse "";
+    }
+
+    pub fn deinit(self: *@This(), allocator: std.mem.Allocator) void {
+        if (self.message) |m| allocator.free(m);
+        self.message = null;
+    }
+
+    pub fn tryPopErrorScope(self: *const @This()) types.PopErrorScopeStatusError!void {
+        if (self.status == .@"undefined") return error.Error;
+        try self.status.toError();
+    }
+
+    /// The captured error type. wgpu-native reports it as payload data
+    /// (status stays success), so check this instead of the status.
+    pub fn hasError(self: *const @This()) bool {
+        return self.@"type" != .no_error;
+    }
+};
+
+const PopErrorScopeSyncCtx = struct { allocator: std.mem.Allocator, response: PopErrorScopeResult = .{}, done: bool = false, oom: bool = false, abandoned: bool = false };
+
+fn popErrorScopeSyncTrampoline(status: c.WGPUPopErrorScopeStatus, @"type": c.WGPUErrorType, message: c.WGPUStringView, userdata1: ?*anyopaque, userdata2: ?*anyopaque) callconv(.c) void {
+    _ = userdata2;
+    const ctx: *PopErrorScopeSyncCtx = @ptrCast(@alignCast(userdata1));
+    ctx.response.status = @enumFromInt(status);
+    ctx.response.@"type" = @enumFromInt(@"type");
+    if (message.data) |d| {
+        ctx.response.message = ctx.allocator.dupe(u8, d[0..message.length]) catch {
+            ctx.oom = true;
+            ctx.done = true;
+            return;
+        };
+    }
+    if (ctx.abandoned) {
+        if (ctx.response.message) |m| ctx.allocator.free(m);
+        ctx.allocator.destroy(ctx);
+        return;
     }
     ctx.done = true;
 }
@@ -809,6 +874,48 @@ pub const Device = opaque {
     pub fn createQuerySet(self: *Device, descriptor: *const types.QuerySetDescriptor) *QuerySet {
         const result = c.wgpuDeviceCreateQuerySet(@ptrCast(self), @ptrCast(descriptor));
         return @ptrCast(result.?);
+    }
+
+    pub fn popErrorScopeSync(self: *Device, io: std.Io, allocator: std.mem.Allocator, timeout: std.Io.Timeout) (std.mem.Allocator.Error || std.Io.Timeout.Error)!PopErrorScopeResult {
+        var stack_ctx: PopErrorScopeSyncCtx = .{ .allocator = allocator };
+        const ctx: *PopErrorScopeSyncCtx = if (timeout == .none) &stack_ctx else blk: {
+            const heap_ctx = allocator.create(PopErrorScopeSyncCtx) catch return error.OutOfMemory;
+            heap_ctx.* = .{ .allocator = allocator };
+            break :blk heap_ctx;
+        };
+        const future = self.popErrorScope(types.PopErrorScopeCallbackInfo{ .mode = .allow_process_events, .callback = &popErrorScopeSyncTrampoline, .userdata1 = @ptrCast(ctx) });
+        _ = future;
+        if (timeout == .none) {
+            while (!ctx.done) _ = self.poll(true, null);
+        } else {
+            const deadline = switch (timeout) {
+                .none => unreachable,
+                .duration => |d| std.Io.Clock.Timestamp.fromNow(io, d),
+                .deadline => |d| d,
+            };
+            var spins: u32 = 0;
+            while (!ctx.done) {
+                _ = self.poll(false, null);
+                if (ctx.done) break;
+                const remaining_ns = deadline.durationFromNow(io).raw.nanoseconds;
+                if (remaining_ns <= 0) {
+                    ctx.abandoned = true;
+                    return error.Timeout;
+                }
+                if (spins < 16) {
+                    spins += 1;
+                    continue;
+                }
+                const sleep_ns = @min(remaining_ns, 1_000_000);
+                std.Io.sleep(io, std.Io.Duration.fromNanoseconds(sleep_ns), deadline.clock) catch {};
+            }
+        }
+
+        const oom = ctx.oom;
+        const response = ctx.response;
+        if (timeout != .none) allocator.destroy(ctx);
+        if (oom) return error.OutOfMemory;
+        return response;
     }
 
 };

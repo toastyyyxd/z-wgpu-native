@@ -29,7 +29,7 @@ test "compute" {
 
     var dev_ctx = DeviceCtx{};
     var dev_ctx2: u8 = 0;
-    
+
     _ = adapter.requestDevice(null, z.callbacks.requestDeviceCallback(
         DeviceCtx,
         u8,
@@ -123,13 +123,13 @@ test "compute" {
     ));
 
     while (!map_ctx.mapped) {
-        _ = device.poll(true, null); 
+        _ = device.poll(true, null);
     }
 
     if (map_ctx.status != .success) return error.MapFailed;
 
     const mapped = staging_buffer.getMappedRange(0, numbers_size) orelse return error.MapFailed;
-    const result: []const u32 = @as([*]const u32, @alignCast(@ptrCast(mapped)))[0..numbers.len];
+    const result: []const u32 = @as([*]const u32, @ptrCast(@alignCast(mapped)))[0..numbers.len];
 
     std.log.info("results: {any}", .{result});
 
@@ -175,7 +175,7 @@ test "sync request failure carries status and message" {
     const instance = z.handles.createInstance(null);
     defer instance.release();
 
-    var options = z.types.RequestAdapterOptions{ .backend_type = .@"null" };
+    var options = z.types.RequestAdapterOptions{ .backend_type = .null };
     var response = try instance.requestAdapterSync(std.testing.io, std.testing.allocator, &options);
     defer response.deinit(std.testing.allocator);
 
@@ -274,7 +274,95 @@ test "mapSync readback" {
     try std.testing.expectEqual(z.types.MapAsyncStatus.success, mapped.status);
 
     const mapped_ptr = staging.getMappedRange(0, size) orelse return error.MapFailed;
-    const result: []const u32 = @as([*]const u32, @alignCast(@ptrCast(mapped_ptr)))[0..input.len];
+    const result: []const u32 = @as([*]const u32, @ptrCast(@alignCast(mapped_ptr)))[0..input.len];
     try std.testing.expectEqualSlices(u32, &input, result);
     staging.unmap();
+}
+
+test "popErrorScopeSync captures validation errors" {
+    const instance = z.handles.createInstance(null);
+    defer instance.release();
+
+    var adapter_response = try instance.requestAdapterSync(std.testing.io, std.testing.allocator, null);
+    defer adapter_response.deinit(std.testing.allocator);
+    const adapter = adapter_response.tryAdapter() catch |err| {
+        std.log.info("no adapter available ({s}), skipping popErrorScope test", .{@errorName(err)});
+        return;
+    };
+    defer adapter.release();
+
+    var device_response = try adapter.requestDeviceSync(std.testing.io, std.testing.allocator, instance, null);
+    defer device_response.deinit(std.testing.allocator);
+    const device = try device_response.tryDevice();
+    defer device.release();
+
+    // A scope with no errors reports no captured error.
+    device.pushErrorScope(.validation);
+    var clean = try device.popErrorScopeSync(std.testing.io, std.testing.allocator, .none);
+    defer clean.deinit(std.testing.allocator);
+    try std.testing.expect(!clean.hasError());
+    try std.testing.expectEqual(z.types.ErrorType.no_error, clean.type);
+    try std.testing.expectEqual(z.types.PopErrorScopeStatus.success, clean.status);
+    try std.testing.expectEqual(@as(usize, 0), clean.text().len);
+
+    // A validation error inside the scope is captured as data instead of aborting.
+    device.pushErrorScope(.validation);
+    const invalid = device.createBuffer(&z.types.BufferDescriptor{
+        .usage = .{},
+        .size = 4,
+    });
+    // wgpu-native reports validation errors but still returns a handle for the
+    // invalid object, so only the error scope tells us it failed.
+    if (invalid) |buffer| buffer.release();
+
+    var captured = try device.popErrorScopeSync(std.testing.io, std.testing.allocator, .none);
+    defer captured.deinit(std.testing.allocator);
+    try std.testing.expectEqual(z.types.PopErrorScopeStatus.success, captured.status);
+    try std.testing.expect(captured.hasError());
+    try std.testing.expectEqual(z.types.ErrorType.validation, captured.type);
+    try std.testing.expect(captured.text().len > 0);
+}
+
+test "diag records errors and wraps error scopes" {
+    const instance = z.handles.createInstance(null);
+    defer instance.release();
+
+    var adapter_response = try instance.requestAdapterSync(std.testing.io, std.testing.allocator, null);
+    defer adapter_response.deinit(std.testing.allocator);
+    const adapter = adapter_response.tryAdapter() catch |err| {
+        std.log.info("no adapter available ({s}), skipping diagnostics test", .{@errorName(err)});
+        return;
+    };
+    defer adapter.release();
+
+    var diagnostics = z.diag.Diagnostics.init();
+    diagnostics.installLogCallback();
+
+    var descriptor: z.types.DeviceDescriptor = .{};
+    descriptor.uncaptured_error_callback_info = diagnostics.uncapturedErrorCallbackInfo();
+    descriptor.device_lost_callback_info = diagnostics.deviceLostCallbackInfo();
+
+    var device_response = try instance.requestDeviceSync(std.testing.io, std.testing.allocator, adapter, &descriptor);
+    defer device_response.deinit(std.testing.allocator);
+    const device = try device_response.tryDevice();
+    defer device.release();
+
+    // An error outside any scope reaches the callback and does not abort.
+    const uncaught = device.createBuffer(&z.types.BufferDescriptor{ .usage = .{}, .size = 4 });
+    if (uncaught) |buffer| buffer.release();
+    try std.testing.expect(diagnostics.errorCount() > 0);
+    var message_buffer: [512]u8 = undefined;
+    try std.testing.expect(diagnostics.lastError(&message_buffer).len > 0);
+
+    // The scope helper captures the next error instead of the callback seeing it.
+    const before = diagnostics.errorCount();
+    const scope = z.diag.scope(device, .validation);
+    const scoped = device.createBuffer(&z.types.BufferDescriptor{ .usage = .{}, .size = 4 });
+    if (scoped) |buffer| buffer.release();
+    var result = try scope.end(std.testing.io, std.testing.allocator, .none);
+    defer result.deinit(std.testing.allocator);
+
+    try std.testing.expect(result.hasError());
+    try std.testing.expect(result.text().len > 0);
+    try std.testing.expectEqual(before, diagnostics.errorCount());
 }

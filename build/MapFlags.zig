@@ -76,5 +76,3 @@ pub fn generate(mapping: *Mapping) !void {
         }
     }
 }
-
-

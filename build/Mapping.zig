@@ -55,14 +55,14 @@ pub const FnParam = struct {
 
 pub const FnParamKind = enum {
     unknown,
-    handle,      // WGPUAdapter, WGPUBuffer, etc.
+    handle, // WGPUAdapter, WGPUBuffer, etc.
     data_struct, // [*c]WGPUBufferDescriptor, etc.
-    string,      // WGPUStringView
-    bool_c,      // WGPUBool
-    flags,       // WGPUBufferUsage, etc.
-    enum_c,      // WGPUStatus, etc.
-    primitive,   // usize, u32, u64, f32
-    pointer,     // [*c]const u32, ?*const anyopaque, etc.
+    string, // WGPUStringView
+    bool_c, // WGPUBool
+    flags, // WGPUBufferUsage, etc.
+    enum_c, // WGPUStatus, etc.
+    primitive, // usize, u32, u64, f32
+    pointer, // [*c]const u32, ?*const anyopaque, etc.
 };
 
 pub const FnDecl = struct {
@@ -81,8 +81,8 @@ pub const FnReturnKind = enum {
     bool_c,
     flags,
     enum_c,
-    status,      // WGPUStatus specifically; maps to error union
-    future,      // WGPUFuture
+    status, // WGPUStatus specifically; maps to error union
+    future, // WGPUFuture
     primitive,
     pointer,
 };
@@ -141,6 +141,9 @@ typedef_decls: std.StringHashMapUnmanaged(*TypedefDecl) = .empty,
 
 /// C entry points implemented as unimplemented!().
 unimplemented: std.StringHashMapUnmanaged(void) = .empty,
+
+/// Entry points whose error path calls handle_error_fatal(), i.e. aborts.
+fatal: std.StringHashMapUnmanaged(void) = .empty,
 
 /// WGPU_NULLABLE flags parsed from the headers.
 fn_nullability: std.StringHashMapUnmanaged(FnNullability) = .empty,
@@ -206,6 +209,7 @@ pub fn deinit(self: *@This()) void {
     self.callback_decls.deinit(self.gpa);
     self.typedef_decls.deinit(self.gpa);
     self.unimplemented.deinit(self.gpa);
+    self.fatal.deinit(self.gpa);
     self.fn_nullability.deinit(self.gpa);
     self.builder_pairs.deinit(self.gpa);
 }

@@ -24,7 +24,6 @@ pub fn writeCallbacks(buf: *std.array_list.Managed(u8), mapping: *Mapping) !void
 }
 
 fn writeCallbackTrampoline(buf: *std.array_list.Managed(u8), mapping: *Mapping, cb_decl: *Mapping.CallbackDecl) !void {
-
     var name_buf: [256]u8 = undefined;
     const zname = Common.lowerFirst(Common.stripWgpu(cb_decl.name), &name_buf);
 

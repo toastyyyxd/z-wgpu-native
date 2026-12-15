@@ -51,6 +51,57 @@ jobs:
             "$(nix build .#default --no-link --print-out-paths)" \
             "$(nix build .#devShells.x86_64-linux.default --no-link --print-out-paths)"
 
+  examples:
+    name: examples (x86_64-linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://nix-cache.toastyx.dev https://zig2nix.cachix.org
+            extra-trusted-public-keys = carbon:jeqyrpj5bvQbe1UuSa/qiK6F5JC+euudPFNk+ZDc830= zig2nix.cachix.org-1:LSXEcFKIAN2NtNsznYLMbhEtyHHorV0caI2UgTIxk2k=
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+      - name: Build the runtime and compile every example
+        run: |
+          set -eu
+          nix develop -c zig build -Dmode=full build-wgpu
+          nix develop -c zig build -Dmode=minimal examples -Dwgpu=zig-out/lib/libwgpu_native.a
+
+  consumer:
+    name: fresh consumer (x86_64-linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://nix-cache.toastyx.dev https://zig2nix.cachix.org
+            extra-trusted-public-keys = carbon:jeqyrpj5bvQbe1UuSa/qiK6F5JC+euudPFNk+ZDc830= zig2nix.cachix.org-1:LSXEcFKIAN2NtNsznYLMbhEtyHHorV0caI2UgTIxk2k=
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1
+          fi
+      - name: Fetch the packaged archive as a dependency and build
+        run: nix develop -c ./.github/scripts/consumer-smoke.sh
+
   windows-tests:
     name: tests (windows-gnu via Wine)
     runs-on: ubuntu-latest
@@ -134,7 +185,7 @@ jobs:
       - name: Regenerate and compare
         run: |
           nix develop -c zig build -Dmode=codegen codegen
-          git diff --exit-code -- src/builders.zig src/callbacks.zig src/handles.zig src/root.zig src/types.zig
+          git diff --exit-code -- root.zig src/builders.zig src/callbacks.zig src/handles.zig src/types.zig
       - name: Push to carbon cache
         if: github.event_name == 'push'
         continue-on-error: true

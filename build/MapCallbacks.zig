@@ -38,7 +38,10 @@ pub fn discover(mapping: *Mapping) !void {
                     switch (c) {
                         '(' => depth += 1,
                         ')' => depth -|= 1,
-                        ',' => if (depth == 0) { comma_idx = i; break; },
+                        ',' => if (depth == 0) {
+                            comma_idx = i;
+                            break;
+                        },
                         else => {},
                     }
                 }

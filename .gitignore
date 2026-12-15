@@ -6,3 +6,5 @@ result/
 result
 .wine/
 .wine-ci/
+lib/
+example-out.png

@@ -1,0 +1,5 @@
+build/
+lib/
+zig-out/
+.zig-cache/
+debug.keystore
