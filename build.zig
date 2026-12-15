@@ -87,10 +87,8 @@ pub fn build(b: *std.Build) !void {
         \\ Note: You can provide a prebuilt wgpu_native library with `-Dwgpu=<path-to-file>` for tests.
         \\        For hermetic or deterministic builds, flake.nix provides coverage for crosscompilation as well.
     ) orelse
-        if (state.do_tests and state.wgpu_native_path != null) .codegen
-        else if (state.do_tests) .full
-        else .minimal;
-    std.log.info("Running a {any} build, change this with -Dmode=<minimal|codegen|full>.", .{ state.mode });
+        if (state.do_tests and state.wgpu_native_path != null) .codegen else if (state.do_tests) .full else .minimal;
+    std.log.info("Running a {any} build, change this with -Dmode=<minimal|codegen|full>.", .{state.mode});
 
     if (is_android and state.mode == .codegen) {
         std.log.err("translate-c cannot target Android; use -Dmode=full to build the runtime.", .{});
@@ -112,9 +110,10 @@ pub fn build(b: *std.Build) !void {
     }
 
     if (state.mode == .full and state.do_tests) {
-        std.log.info(\\
-                     \\If you would like to more efficently run tests or are having issues with the required rust toolchain,
-                     \\consider providing a prebuilt wgpu-native library with -Dwgpu=<path-to-file> to skip the cargo step.
+        std.log.info(
+            \\
+            \\If you would like to more efficently run tests or are having issues with the required rust toolchain,
+            \\consider providing a prebuilt wgpu-native library with -Dwgpu=<path-to-file> to skip the cargo step.
         , .{});
     }
     if (state.mode == .minimal and state.do_tests) {
@@ -153,13 +152,10 @@ pub fn build(b: *std.Build) !void {
     }
 }
 
-/// Example programs. These are built from the exported module (so they exercise
-/// the same consumer-linking path as downstream projects) and only exist when a
-/// wgpu-native runtime is available.
-/// Example programs. They are built from the exported module (so they exercise
-/// the same consumer-linking path as downstream projects). The compute and
-/// offscreen examples fall back to the runtime fetched into `lib/`; the window
-/// example additionally needs `-Dglfw=<libdir>`.
+/// Example programs. They build from the exported module, so they exercise the
+/// same consumer-linking path as downstream projects. The compute and offscreen
+/// examples use the runtime in `lib/`. The window example also needs
+/// `-Dglfw=<libdir>`.
 fn examples(state: *State) !void {
     const b = state.build;
     if (!b.isRoot()) return; // example steps belong to the checkout, not to consumers
@@ -318,10 +314,10 @@ fn codegen(state: *State, translated_source: LazyPath) !*Step {
 
     const run = state.build.addRunArtifact(exe);
     run.addFileArg(translated_source);
-    run.step.dependOn(&run_tests.step); 
+    run.step.dependOn(&run_tests.step);
     const out = state.build.tmpPath();
     run.addDirectoryArg(out);
-    
+
     const update_source = state.build.addUpdateSourceFiles();
     update_source.addCopyFileToSource(out.path(state.build, "callbacks.zig"), "src/callbacks.zig");
     update_source.addCopyFileToSource(out.path(state.build, "handles.zig"), "src/handles.zig");
@@ -368,7 +364,7 @@ fn library(state: *State) !*Step {
 
     const step = &lib.step;
 
-    std.log.info("{s} consider tests.", .{ if (state.do_tests) "Will" else "Will not "});
+    std.log.info("{s} consider tests.", .{if (state.do_tests) "Will" else "Will not "});
     if (state.do_tests) {
         const lib_test_mod = state.build.addModule("z_wgpu_native_test_lib", .{
             .root_source_file = state.build.path("tests/lib.zig"),
@@ -465,7 +461,7 @@ fn library(state: *State) !*Step {
         test_step.dependOn(&state.build.addRunArtifact(rgbw_test).step);
         return test_step;
     }
-    
+
     return step;
 }
 
